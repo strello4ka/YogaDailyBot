@@ -42,8 +42,10 @@
       </div>
       <details class="promo-field"><summary>Есть промокод</summary>
         <div class="promo-content">
-          <input id="promo" type="text" placeholder="Ввести промокод" aria-describedby="promo-note">
-          <small id="promo-note">Промокоды появятся позже</small>
+          <input id="promo" type="text" maxlength="40" autocomplete="off" spellcheck="false"
+                 placeholder="Ввести промокод" aria-label="Промокод" aria-describedby="promo-note">
+          <button id="apply-promo" type="button" disabled>Применить</button>
+          <small id="promo-note" role="status"></small>
         </div>
       </details>
       <p id="error" role="alert" hidden></p>

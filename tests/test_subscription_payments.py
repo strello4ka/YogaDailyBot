@@ -10,7 +10,8 @@ from uuid import uuid4
 
 import httpx
 
-from app.payments.service import PaymentService, new_order, normalize_email, verify_payment
+from app.payments.service import (PaymentService, SavedCheckoutMismatch, new_order,
+                                  normalize_email, verify_payment)
 from app.payments.yookassa import YooKassaLiveClient, YooKassaTestClient
 from app.subscription.tariff import MOSCOW
 from app.subscription.old_users.prices import checkout_price
@@ -116,6 +117,22 @@ class PaymentsTest(unittest.TestCase):
         provider.create_payment.assert_not_called()
         repo.save_order.assert_not_called()
 
+    def test_changed_promo_does_not_silently_resume_saved_checkout(self):
+        repo, provider = Mock(), Mock(expected_test=True)
+        saved = replace(self.order, final_price=28000, promo_code='YOGA20', promo_percent=20)
+        repo.get_order.return_value = saved
+        service = PaymentService(repo, provider)
+        args = (saved.order_id, saved.user_id, saved.tariff_code, saved.email,
+                'https://example.org', NOW)
+        for changes in ({'expected_final_price': 35000},
+                        {'expected_final_price': 28000, 'promo_code': 'OTHER20'}):
+            with self.subTest(changes=changes), self.assertRaises(SavedCheckoutMismatch) as caught:
+                service.create(*args, **changes)
+            self.assertEqual(caught.exception.order, saved)
+        provider.get_payment.assert_not_called()
+        provider.create_payment.assert_not_called()
+        repo.save_order.assert_not_called()
+
     def test_pending_payment_offers_existing_confirmation_url(self):
         repo, provider = Mock(), Mock(expected_test=True)
         repo.get_order.return_value = self.order
@@ -177,6 +194,27 @@ class PaymentsTest(unittest.TestCase):
         self.assertEqual((saved.base_price, saved.final_price), (35000, 25000))
         self.assertTrue(saved.special_offer_applied)
         self.assertEqual(saved.offer_ends_at_order, offer.offer_ends)
+
+    def test_promo_is_calculated_from_current_price_and_frozen_for_retry(self):
+        repo, provider = Mock(), Mock(expected_test=True)
+        repo.get_order.return_value = None
+        offer = launch_offer(NOW)
+        repo.checkout_price.return_value = (checkout_price('month', offer, NOW), offer.offer_ends)
+        repo.promo_percent.return_value = 13
+        provider.create_payment.return_value = dict(
+            self.payment, amount={'value': '217.50', 'currency': 'RUB'})
+        service = PaymentService(repo, provider)
+        args = (self.order.order_id, 10, 'month', self.order.email, 'https://example.org', NOW)
+        service.create(*args, expected_final_price=21750, promo_code=' yoga13 ')
+        saved = repo.save_order.call_args.args[0]
+        self.assertEqual((saved.final_price, saved.promo_code, saved.promo_percent),
+                         (21750, 'YOGA13', 13))
+        self.assertTrue(saved.special_offer_applied)
+        repo.get_order.return_value = saved
+        service.create(*args)
+        repo.promo_percent.assert_called_once_with(10, 'YOGA13')
+        repo.save_order.assert_called_once_with(saved)
+        self.assertEqual(provider.create_payment.call_args.args[0], saved)
 
     def test_wakeup_follows_committed_grant_and_failure_does_not_change_success(self):
         repo, provider = Mock(), Mock(expected_test=True)

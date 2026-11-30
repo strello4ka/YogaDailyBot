@@ -1,6 +1,6 @@
 """Server-side order values and verification of freshly fetched payments."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 import logging
@@ -8,6 +8,7 @@ import re
 from typing import Optional
 from uuid import UUID
 
+from app.subscription.promo import normalize_promo, resolve_promo
 from app.subscription.tariff import TARIFFS, local_time
 
 logger = logging.getLogger(__name__)
@@ -28,6 +29,8 @@ class Order:
     created_at: datetime
     provider_payment_id: Optional[str] = None
     status: str = 'created'
+    promo_code: Optional[str] = None
+    promo_percent: Optional[int] = None
 
     @property
     def amount(self):
@@ -47,8 +50,14 @@ class PriceChanged(ValueError):
     pass
 
 
+class SavedCheckoutMismatch(ValueError):
+    def __init__(self, order):
+        super().__init__('Параметры сохранённого заказа отличаются')
+        self.order = order
+
+
 def new_order(order_id, user_id, tariff_code, email, now, *, price=None,
-              offer_ends_at_order=None):
+              offer_ends_at_order=None, promo_code=None, promo_percent=None):
     """Amounts and duration never come from browser input."""
     tariff = TARIFFS[tariff_code]
     base_price = tariff.base_price if price is None else price.base_price
@@ -56,7 +65,8 @@ def new_order(order_id, user_id, tariff_code, email, now, *, price=None,
     special = False if price is None else price.special_offer_applied
     return Order(str(order_id), user_id, tariff.code, tariff.days,
                  base_price, final_price, special, offer_ends_at_order,
-                 normalize_email(email), local_time(now))
+                 normalize_email(email), local_time(now),
+                 promo_code=promo_code, promo_percent=promo_percent)
 
 
 def verify_payment(order, payment, *, expected_test=True):
@@ -99,7 +109,7 @@ class PaymentService:
                               expected_test=self.provider.expected_test)
 
     def checkout(self, order_id, user_id, tariff_code, email, return_url, now,
-                 expected_final_price=None):
+                 expected_final_price=None, promo_code=None):
         """Serialize different browser tabs and return an unfinished order first."""
         with self.repository.payment_creation_lock(user_id):
             self.repository.expire_created_orders(user_id, now)
@@ -107,10 +117,11 @@ class PaymentService:
             if existing_id and existing_id != str(order_id):
                 return existing_id, None
             return str(order_id), self.create(order_id, user_id, tariff_code, email, return_url, now,
-                                              expected_final_price=expected_final_price)
+                                              expected_final_price=expected_final_price,
+                                              promo_code=promo_code)
 
     def create(self, order_id, user_id, tariff_code, email, return_url, now,
-               expected_final_price=None):
+               expected_final_price=None, promo_code=None):
         """A retry must reuse its UUID, including after an HTTP timeout."""
         order_id = str(UUID(str(order_id)))
         order = self.repository.get_order(order_id, user_id)
@@ -118,19 +129,25 @@ class PaymentService:
             raise LookupError('Checkout expired')
         if order is None:
             price, offer_ends = self.repository.checkout_price(user_id, tariff_code, now)
+            price, promo_code, percent = resolve_promo(self.repository, user_id, promo_code, price)
             if expected_final_price is not None and int(expected_final_price) != price.final_price:
                 raise PriceChanged('Цена изменилась. Проверь актуальные тарифы.')
             requested = new_order(order_id, user_id, tariff_code, email, now, price=price,
-                                  offer_ends_at_order=offer_ends)
+                                  offer_ends_at_order=offer_ends, promo_code=promo_code,
+                                  promo_percent=percent)
             self.repository.save_order(requested)
             order = requested
         elif (order.tariff_code, order.email) != (tariff_code, normalize_email(email)):
             raise ValueError('An existing order cannot be changed; use a new order ID')
+        elif expected_final_price is not None or promo_code is not None:
+            requested_code = normalize_promo(promo_code) if promo_code is not None else None
+            if (requested_code != order.promo_code or
+                    (expected_final_price is not None and int(expected_final_price) != order.final_price)):
+                raise SavedCheckoutMismatch(order)
         if order.provider_payment_id:
             payment = self.provider.get_payment(order.provider_payment_id)
         else:
             payment = self.provider.create_payment(order, return_url, now)
-            from dataclasses import replace
             payment_id = str(UUID(payment['id']))
             order = replace(order, provider_payment_id=payment_id)
             self._verify(order, payment)
