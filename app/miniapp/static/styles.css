@@ -40,6 +40,8 @@ legend { padding: 0; margin-bottom: 9px; font-weight: 650; color: var(--ink); }
 .promo-field summary::after { content: ""; width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); transition: transform .15s ease; }
 .promo-field[open] summary::after { transform: translateY(2px) rotate(225deg); }
 .promo-content { padding-top: 10px; }
+.promo-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
+.promo-row .promo-apply { width: auto; min-height: 47px; padding: 10px 14px; }
 .field { margin: 0; }
 .field-label-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; min-height: 25px; }
 .field label { font-weight: 650; font-size: 16px; line-height: 1.45; }
