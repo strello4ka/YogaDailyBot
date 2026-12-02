@@ -68,7 +68,8 @@ small { display: block; font-size: 12px; color: var(--muted); margin-top: 6px; }
 .primary.is-busy, .secondary.is-busy { pointer-events: none; }
 .secondary { background: transparent; color: var(--accent); border: 1.5px solid var(--accent); margin-top: 12px; }
 .paybar { position: fixed; z-index: 2; left: 50%; bottom: 0; transform: translateX(-50%); width: min(100%, 510px); padding: 14px 18px calc(8px + env(safe-area-inset-bottom)); border-radius: 28px 28px 0 0; background: var(--card); box-shadow: 0 -5px 18px rgba(71, 51, 38, .08); }
-body.editing-email .paybar { visibility: hidden; }
+body.editing-email .paybar, body.editing-promo .paybar { visibility: hidden; }
+body.editing-promo main { padding-bottom: calc(125px + var(--promo-keyboard-space, 0px)); }
 .legal { text-align: center; font-size: 12px; margin: 8px 0 0; }
 .legal a { color: var(--muted); text-underline-offset: 3px; }
 #payment-status { padding-top: 2px; }

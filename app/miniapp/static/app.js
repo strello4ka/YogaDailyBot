@@ -87,7 +87,24 @@ function createPromo({api, selected, updatePrice, isPreview, isPaying}) {
   const input = document.getElementById('promo');
   const note = document.getElementById('promo-note');
   const button = document.getElementById('apply-promo');
+  const row = input.closest('.promo-row');
+  const viewport = window.visualViewport;
   let applied = null, revision = 0;
+
+  function revealPromoRow() {
+    if (document.activeElement !== input) return;
+    if (!viewport) {
+      row.scrollIntoView({block: 'nearest'});
+      return;
+    }
+    const keyboardSpace = Math.max(0, document.documentElement.clientHeight - viewport.height);
+    document.body.style.setProperty('--promo-keyboard-space', `${keyboardSpace}px`);
+    const bounds = row.getBoundingClientRect();
+    const top = viewport.offsetTop + 12;
+    const bottom = viewport.offsetTop + viewport.height - 12;
+    if (bounds.bottom > bottom) window.scrollBy(0, bounds.bottom - bottom);
+    else if (bounds.top < top) window.scrollBy(0, bounds.top - top);
+  }
 
   function clear() {
     revision++;
@@ -101,16 +118,30 @@ function createPromo({api, selected, updatePrice, isPreview, isPaying}) {
   }
 
   input.addEventListener('input', reset);
+  input.addEventListener('focus', () => {
+    document.body.classList.add('editing-promo');
+    viewport?.addEventListener('resize', revealPromoRow);
+    requestAnimationFrame(revealPromoRow);
+  });
+  input.addEventListener('blur', () => {
+    viewport?.removeEventListener('resize', revealPromoRow);
+    document.body.classList.remove('editing-promo');
+    document.body.style.removeProperty('--promo-keyboard-space');
+  });
   input.addEventListener('keydown', event => {
     if (event.key !== 'Enter') return;
     event.preventDefault();
     button.click();
+  });
+  button.addEventListener('pointerdown', event => {
+    if (document.activeElement === input) event.preventDefault();
   });
   button.addEventListener('click', async () => {
     if (isPreview() || isPaying()) return;
     const tariffCode = selected();
     const code = input.value.trim();
     if (!tariffCode || !code) return;
+    input.blur();
     reset();
     const requestRevision = revision;
     note.textContent = 'Проверяем промокод…';
