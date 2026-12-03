@@ -10,6 +10,7 @@ async def setup_bot_commands(application) -> None:
         BotCommand("favorite", "🧡 Избранное"),
         BotCommand("progress", "🔋 Мой прогресс"),
         BotCommand("practice", "🧘‍♀️ Получить практику"),
+        BotCommand("challenge_info", "🌀 Челлендж"),
         BotCommand("help", "🫂 Помощь и советы"),
     ]
     await application.bot.set_my_commands(commands)

@@ -88,6 +88,7 @@ from .subscription.old_users.handlers import (
     feedback_callback as old_user_feedback_callback,
     handle_feedback_input as handle_old_user_feedback_input,
 )
+from .handlers.challenge_info import challenge_info_command
 from .handlers.commands_list import commands_list_command
 from .handlers.favorites import (
     favorite_command,
@@ -368,6 +369,7 @@ def main():
     application.add_handler(CommandHandler("secret_delete", secret_delete_command))
     application.add_handler(CommandHandler("secret_edit", secret_edit_command))
     application.add_handler(CommandHandler("challenge", challenge_command))
+    application.add_handler(CommandHandler("challenge_info", challenge_info_command))
     application.add_handler(CommandHandler("challenge_off", challenge_off_command))
     application.add_handler(CommandHandler("flow_add", flow_add_command))
     application.add_handler(CommandHandler("challenge_summary_preview", challenge_summary_preview_command))
