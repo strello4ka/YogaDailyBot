@@ -1171,6 +1171,34 @@ Telegram не поддерживает два вида клавиатуры у �
 
 ## 💳 Mini App и платежи
 
+### Промокоды
+
+Перед обновлением приложения примени миграцию
+`data/migrations/20261130_subscription_promos.sql`, затем
+`data/migrations/20261202_subscription_promo_order_price.sql` к соответствующей
+БД после остальных миграций подписки. Тестовые и реальные коды создаются в своих БД.
+
+```sql
+-- Общий код и персональный код (замени 123456789 на Telegram ID получателя).
+INSERT INTO subscription_promo_codes (code, discount_percent, telegram_user_id)
+VALUES ('YOGA20', 20, NULL), ('YOGA25-F7K9', 25, 123456789);
+
+-- Отключить код для новых заказов.
+UPDATE subscription_promo_codes SET is_active = FALSE WHERE code = 'YOGA20';
+
+-- Успешные оплаты по коду.
+SELECT order_id, user_id, tariff_code, promo_percent, final_price, granted_at
+FROM subscription_orders
+WHERE promo_code = 'YOGA20' AND status = 'succeeded' AND granted_at IS NOT NULL
+ORDER BY granted_at DESC;
+```
+
+Коды хранятся в верхнем регистре. В Mini App регистр букв и пробелы по краям
+не влияют на проверку. Скидка от 1 до 99% применяется к текущей цене любого
+тарифа. Каждый Telegram-аккаунт может оплатить заказ с данным кодом один раз,
+общего лимита нет. Пока заказ открыт, применение зарезервировано. При отмене
+или истечении заказа код снова доступен, если он активен.
+
 ### Состояния экрана Mini App
 
 Это полный основной сценарий оплаты. В столбце «Что видит пользователь» приведён

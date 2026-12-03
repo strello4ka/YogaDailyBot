@@ -143,7 +143,7 @@ class MiniAppHTTPTest(unittest.TestCase):
         self.assertIn('window.stop();', client)
         self.assertNotIn('id="back"', page)
         self.assertNotIn('replace_open_order', client)
-        self.assertIn("status('Ожидаем оплату', '')", client)
+        self.assertIn("status('Ожидаем оплату', savedCheckoutNote)", client)
         self.assertIn("status('❌ Оплата не прошла', 'Попробуй ещё раз')", client)
         self.assertIn("loader.className = 'button-loader'", client)
         self.assertIn("showButtonLoader(element, 'Загрузка')", client)
@@ -203,6 +203,19 @@ class MiniAppHTTPTest(unittest.TestCase):
         self.assertEqual(json.loads(body)['ends_on'], '2026-11-11')
         self.assertEqual(self.payments.refresh_details.call_args.args[1], 10)
 
+    def test_promo_quote_uses_authenticated_user(self):
+        from app.subscription.old_users.prices import checkout_price
+
+        self.repo.checkout_price.return_value = (checkout_price('month', None, None), None)
+        self.repo.promo_percent.return_value = 13
+        status, body = self.request('/api/promo', {
+            'init_data': self.auth.signed(), 'tariff_code': 'month',
+            'promo_code': ' yoga13 ', 'user_id': 999,
+        })
+        self.assertEqual(status, '200 OK')
+        self.assertEqual(json.loads(body), {'code': 'YOGA13', 'percent': 13, 'final_price': 30450})
+        self.repo.promo_percent.assert_called_once_with(10, 'YOGA13')
+
     def test_client_amount_is_never_forwarded(self):
         order_id = str(uuid4())
         self.payments.checkout.return_value = (order_id, {'confirmation': {'confirmation_url':'https://example.org'}})
@@ -213,6 +226,22 @@ class MiniAppHTTPTest(unittest.TestCase):
         args = self.payments.checkout.call_args.args
         self.assertEqual(args[1:4], (10, 'month', 'user@example.org'))
         self.assertEqual(self.payments.checkout.call_args.kwargs['expected_final_price'], 35000)
+
+    def test_changed_promo_returns_saved_checkout_details(self):
+        from app.payments.service import SavedCheckoutMismatch, new_order
+
+        order_id = str(uuid4())
+        saved = new_order(order_id, 10, 'month', 'user@example.org', self.app.clock(),
+                          promo_code='YOGA20', promo_percent=20)
+        self.payments.checkout.side_effect = SavedCheckoutMismatch(saved)
+        status, body = self.request('/api/payments', {
+            'init_data': self.auth.signed(), 'order_id': order_id,
+            'tariff_code': 'month', 'email': saved.email, 'final_price': 35000,
+        })
+        self.assertEqual(status, '409 Conflict')
+        self.assertEqual(json.loads(body)['saved_checkout'], {
+            'order_id': order_id, 'final_price': saved.final_price, 'promo_code': 'YOGA20',
+        })
 
     def test_provider_error_does_not_leak_details(self):
         self.repo.checkout_profile.side_effect = RuntimeError('SECRET DATABASE DETAIL')

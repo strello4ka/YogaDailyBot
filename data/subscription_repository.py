@@ -16,6 +16,7 @@ from app.subscription.old_users.repository import (CheckoutProfile, enroll as en
                                                    offer_from_values)
 from app.subscription.old_users.rules import GiftPeriod
 from app.subscription.tariff import PaidPeriod, local_time, midnight
+from app.subscription.promo import available_percent, verify_reservation
 
 
 def _snapshot(row) -> Subscription:
@@ -74,8 +75,11 @@ class SubscriptionRepository:
                 raise ValueError("Wrong database or subscription migration has not been applied")
             cursor.execute("SELECT is_old_user,gift_starts,gift_ends,offer_ends,special_offer_used_at "
                            "FROM subscription_accounts LIMIT 0")
-            cursor.execute("SELECT base_price,final_price,special_offer_applied,offer_ends_at_order "
+            cursor.execute("SELECT base_price,final_price,special_offer_applied,offer_ends_at_order,"
+                           "promo_code,promo_percent "
                            "FROM subscription_orders LIMIT 0")
+            cursor.execute("SELECT code,discount_percent,telegram_user_id,is_active "
+                           "FROM subscription_promo_codes LIMIT 0")
             if self.payment_scope is not None:
                 # Fail at startup, not after the buyer returns from checkout.
                 cursor.execute('SELECT payment_scope FROM subscription_orders LIMIT 0')
@@ -87,17 +91,20 @@ class SubscriptionRepository:
                            (order.user_id,))
             if cursor.fetchone() is None:
                 raise ValueError('User is not enrolled in subscription testing')
+            verify_reservation(cursor, order)
             scope_column = ',payment_scope' if self.payment_scope is not None else ''
             scope_value = ',%s' if self.payment_scope is not None else ''
             cursor.execute("INSERT INTO subscription_orders "
                            "(order_id,user_id,tariff_code,duration_days,base_price,final_price,"
-                           "special_offer_applied,offer_ends_at_order,email,created_at,updated_at"
-                           + scope_column + ") VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s"
+                           "special_offer_applied,offer_ends_at_order,email,created_at,updated_at,"
+                           "promo_code,promo_percent"
+                           + scope_column + ") VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s"
                            + scope_value + ")",
                            (order.order_id, order.user_id, order.tariff_code, order.duration_days,
                             order.base_price, order.final_price, order.special_offer_applied,
                             order.offer_ends_at_order,
-                            order.email, order.created_at, order.created_at) +
+                            order.email, order.created_at, order.created_at,
+                            order.promo_code, order.promo_percent) +
                            ((self.payment_scope,) if self.payment_scope is not None else ()))
 
     @contextmanager
@@ -146,6 +153,10 @@ class SubscriptionRepository:
         offer_end = (profile.old_user_offer.offer_ends
                      if price.special_offer_applied else None)
         return price, offer_end
+
+    def promo_percent(self, user_id, code):
+        with self._transaction() as cursor:
+            return available_percent(cursor, user_id, code)
 
     def old_user_reminder_context(self, user_id):
         """Reload the frozen offer and pending checkout before marketing sends."""
@@ -244,7 +255,8 @@ class SubscriptionRepository:
         scope, params = self._payment_scope_sql()
         with self._transaction() as cursor:
             cursor.execute("SELECT order_id,user_id,tariff_code,duration_days,base_price,final_price,"
-                           "special_offer_applied,offer_ends_at_order,email,created_at,provider_payment_id,status "
+                           "special_offer_applied,offer_ends_at_order,email,created_at,provider_payment_id,status,"
+                           "promo_code,promo_percent "
                            "FROM subscription_orders "
                            "WHERE order_id=%s AND user_id=%s" + scope,
                            (order_id, user_id) + params)

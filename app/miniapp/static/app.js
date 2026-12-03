@@ -4,21 +4,24 @@ const tg = window.Telegram?.WebApp;
 const launchParams = new URLSearchParams(window.location.search);
 const browserPaymentReturn = launchParams.get('payment_return') === '1';
 function clearSavedOrder() {
+  savedCheckoutNote = '';
   sessionStorage.removeItem('yoga-order');
   const url = new URL(window.location.href);
   url.searchParams.delete('payment_return');
   window.history.replaceState(null, '', url.href);
 }
-const money = value => new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 0}).format(value / 100) + ' ₽';
+const money = (value, digits = 2) =>
+  new Intl.NumberFormat('ru-RU', {maximumFractionDigits: digits}).format(value / 100) + ' ₽';
 const tariffMonths = {month: 1, quarter: 3, half_year: 6, year: 12};
 const PAYMENT_CREATION_TIMEOUT_MS = 30000;
 function monthlyPrice(tariff) {
   const months = tariffMonths[tariff.code];
   if (months === 1) return '';
-  return `${money(tariff.final_price / months)} в месяц`;
+  return `${money(tariff.final_price / months, 0)} в месяц`;
 }
 let catalog = [], preview = false, orderId = null, poll = null, checking = false;
 let confirmationUrl = '', paymentCreationStartedAt = null;
+let savedCheckoutNote = '';
 let resumeLoaderTimeout = null;
 let resumeRequested = false;
 let initData = tg?.initData || sessionStorage.getItem('yoga-init-data') || '';
@@ -32,7 +35,9 @@ async function api(path, body = {}) {
   const data = await response.json();
   if (!response.ok) {
     const error = new Error(data.error || 'Не удалось выполнить запрос. Попробуй ещё раз.');
-    error.status = response.status; throw error;
+    error.status = response.status;
+    error.savedCheckout = data.saved_checkout;
+    throw error;
   }
   return data;
 }
@@ -77,6 +82,113 @@ document.addEventListener('pointerdown', event => {
   if (document.activeElement === emailInput && !emailField.contains(event.target)) emailInput.blur();
 });
 function selected() { return document.querySelector('input[name="tariff"]:checked')?.value; }
+
+function createPromo({api, selected, updatePrice, isPreview, isPaying}) {
+  const input = document.getElementById('promo');
+  const note = document.getElementById('promo-note');
+  const button = document.getElementById('apply-promo');
+  const row = input.closest('.promo-row');
+  const viewport = window.visualViewport;
+  let applied = null, revision = 0;
+
+  function revealPromoRow() {
+    if (document.activeElement !== input) return;
+    if (!viewport) {
+      row.scrollIntoView({block: 'nearest'});
+      return;
+    }
+    const keyboardSpace = Math.max(0, document.documentElement.clientHeight - viewport.height);
+    document.body.style.setProperty('--promo-keyboard-space', `${keyboardSpace}px`);
+    const bounds = row.getBoundingClientRect();
+    const top = viewport.offsetTop + 12;
+    const bottom = viewport.offsetTop + viewport.height - 12;
+    if (bounds.bottom > bottom) window.scrollBy(0, bounds.bottom - bottom);
+    else if (bounds.top < top) window.scrollBy(0, bounds.top - top);
+  }
+
+  function clear() {
+    revision++;
+    applied = null;
+    note.textContent = '';
+  }
+
+  function reset() {
+    clear();
+    if (!isPaying()) updatePrice();
+  }
+
+  input.addEventListener('input', reset);
+  input.addEventListener('focus', () => {
+    document.body.classList.add('editing-promo');
+    viewport?.addEventListener('resize', revealPromoRow);
+    requestAnimationFrame(revealPromoRow);
+  });
+  input.addEventListener('blur', () => {
+    viewport?.removeEventListener('resize', revealPromoRow);
+    document.body.classList.remove('editing-promo');
+    document.body.style.removeProperty('--promo-keyboard-space');
+  });
+  input.addEventListener('keydown', event => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    button.click();
+  });
+  button.addEventListener('pointerdown', event => {
+    if (document.activeElement === input) event.preventDefault();
+  });
+  button.addEventListener('click', async () => {
+    if (isPreview() || isPaying()) return;
+    const tariffCode = selected();
+    const code = input.value.trim();
+    if (!tariffCode || !code) return;
+    input.blur();
+    reset();
+    const requestRevision = revision;
+    note.textContent = 'Проверяем промокод…';
+    try {
+      const quote = await api('/api/promo', {tariff_code: tariffCode, promo_code: code});
+      if (requestRevision !== revision) return;
+      applied = quote;
+      note.textContent = `Промокод применён · скидка ${quote.percent}%`;
+      updatePrice();
+    } catch (error) {
+      if (requestRevision === revision) note.textContent = error.message;
+    }
+  });
+
+  return {
+    reset,
+    updateButton(tariff) {
+      button.disabled = isPreview() || !tariff || !input.value.trim();
+    },
+    canCheckout() {
+      if (!input.value.trim() || applied) return true;
+      note.textContent = 'Примени промокод или очисти поле';
+      input.focus();
+      return false;
+    },
+    prices(tariff) {
+      return applied
+        ? {finalPrice: applied.final_price, previousPrice: tariff.final_price}
+        : {finalPrice: tariff.final_price, previousPrice: tariff.base_price};
+    },
+    checkoutFields(tariff) {
+      return applied
+        ? {final_price: applied.final_price, promo_code: applied.code}
+        : {final_price: tariff.final_price};
+    },
+    handleError(error) {
+      if (error.status !== 422) return false;
+      clear();
+      note.textContent = error.message;
+      return true;
+    },
+  };
+}
+
+const promo = createPromo({api, selected, updatePrice, isPreview: () => preview,
+  isPaying: () => paymentCreationStartedAt !== null});
+
 function updatePrice() {
   const tariff = catalog.find(t => t.code === selected());
   const pay = $('pay');
@@ -86,15 +198,17 @@ function updatePrice() {
   if (!tariff) {
     pay.textContent = 'Выбери период';
   } else {
-    pay.append(document.createTextNode(`Оплатить · ${money(tariff.final_price)}`));
-    if (tariff.final_price < tariff.base_price) {
+    const {finalPrice, previousPrice} = promo.prices(tariff);
+    pay.append(document.createTextNode(`Оплатить · ${money(finalPrice)}`));
+    if (finalPrice < previousPrice) {
       const basePrice = document.createElement('span');
       basePrice.className = 'pay-base-price';
-      basePrice.textContent = money(tariff.base_price);
+      basePrice.textContent = money(previousPrice);
       pay.append(basePrice);
     }
   }
   $('pay').disabled = preview || !tariff;
+  promo.updateButton(tariff);
   $('pay').removeAttribute('aria-label');
 }
 function showButtonLoader(element, ariaLabel = 'Загрузка') {
@@ -159,7 +273,7 @@ function restoreResumeButton() {
   resume.removeAttribute('aria-disabled');
 }
 function waitingForPayment() {
-  status('Ожидаем оплату', '');
+  status('Ожидаем оплату', savedCheckoutNote);
   // The same button can re-fetch the existing checkout URL after a failed
   // status request. A background poll must not reset its 30-second loader.
   $('resume').hidden = false;
@@ -218,10 +332,14 @@ async function checkPayment() {
     } else if (data.status === 'created') {
       if (paymentCreationStartedAt === null) paymentCreationStartedAt = Date.now();
       if (creationWaitExpired()) { stopCreationWait(); return; }
-      $('loading').hidden = true;
-      $('payment-status').hidden = true;
-      $('checkout').hidden = false;
-      showPayLoader();
+      if (savedCheckoutNote) {
+        waitingForPayment();
+      } else {
+        $('loading').hidden = true;
+        $('payment-status').hidden = true;
+        $('checkout').hidden = false;
+        showPayLoader();
+      }
       poll = setTimeout(checkPayment, 2000);
     } else {
       const canResume = rememberConfirmation(data.confirmation_url);
@@ -253,6 +371,7 @@ $('payment-form').addEventListener('submit', async event => {
   emailTouched = true;
   if (!validateEmail(true)) { emailInput.focus(); return; }
   if (preview) return;
+  if (!promo.canCheckout()) return;
   paymentCreationStartedAt = Date.now();
   showPayLoader();
   try {
@@ -261,7 +380,7 @@ $('payment-form').addEventListener('submit', async event => {
     sessionStorage.setItem('yoga-order', orderId);
     const tariff = catalog.find(t => t.code === selected());
     const data = await api('/api/payments', {order_id:orderId, tariff_code:selected(),
-      final_price:tariff.final_price, email:$('email').value.trim()});
+      ...promo.checkoutFields(tariff), email:$('email').value.trim()});
     orderId = data.order_id; sessionStorage.setItem('yoga-order', orderId);
     if (data.confirmation_url) {
       openConfirmation(data.confirmation_url);
@@ -269,12 +388,24 @@ $('payment-form').addEventListener('submit', async event => {
       await checkPayment();
     }
   } catch (e) {
+    if (e.savedCheckout) {
+      const saved = e.savedCheckout;
+      orderId = saved.order_id;
+      sessionStorage.setItem('yoga-order', orderId);
+      const code = saved.promo_code ? ` · промокод ${saved.promo_code}` : ' · без промокода';
+      savedCheckoutNote = `Сохранённый заказ: ${money(saved.final_price)}${code}`;
+      confirmationUrl = '';
+      resumeRequested = false;
+      waitingForPayment();
+      await checkPayment();
+      return;
+    }
     if (e.status === 409) { clearSavedOrder(); window.location.reload(); return; }
     paymentCreationStartedAt = null;
     if (e.status === 404) {
       clearSavedOrder(); orderId = null; confirmationUrl = '';
       error('Время ожидания истекло. Попробуй оплатить ещё раз.');
-    } else {
+    } else if (!promo.handleError(e)) {
       error(e.message);
     }
     updatePrice();
@@ -331,7 +462,7 @@ async function load() {
     for (const [index, tariff] of catalog.entries()) {
       const label = document.createElement('label'); label.className = 'tariff';
       const input = document.createElement('input'); input.type = 'radio'; input.name = 'tariff';
-      input.value = tariff.code; input.checked = index === 0; input.addEventListener('change', updatePrice);
+      input.value = tariff.code; input.checked = index === 0; input.addEventListener('change', promo.reset);
       label.append(input);
       const rows = [['tariff-title', tariff.title], ['tariff-price', money(tariff.final_price)]];
       const monthly = monthlyPrice(tariff);

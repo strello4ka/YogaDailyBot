@@ -13,7 +13,8 @@ from uuid import UUID
 import httpx
 
 from app.onboarding.messages import OFFER_URL, PRIVACY_URL
-from app.payments.service import PriceChanged
+from app.payments.service import PriceChanged, SavedCheckoutMismatch
+from app.subscription.promo import PromoPriceChanged, PromoUnavailable, promo_quote
 from app.subscription.old_users.prices import checkout_price
 from app.subscription.tariff import MOSCOW, TARIFFS, last_access_date
 from .auth import authenticate
@@ -109,6 +110,9 @@ class MiniApp:
                                          'offer_url': OFFER_URL, 'privacy_url': PRIVACY_URL,
                                          'preview': False,
                                          'order_id': self.repository.open_order_id(user_id)})
+            if path == '/api/promo':
+                return respond('200 OK', promo_quote(
+                    self.repository, user_id, data.get('tariff_code'), data.get('promo_code'), now))
             if path == '/api/payments':
                 order_id = str(UUID(data['order_id']))
                 code = data['tariff_code']
@@ -116,7 +120,7 @@ class MiniApp:
                     raise ValueError('Unknown tariff')
                 order_id, payment = self.payments.checkout(
                     order_id, user_id, code, data['email'], self.return_url, now,
-                    expected_final_price=data.get('final_price'))
+                    expected_final_price=data.get('final_price'), promo_code=data.get('promo_code'))
                 confirmation = (payment or {}).get('confirmation') or {}
                 return respond('200 OK', {'order_id': order_id,
                                          'confirmation_url': confirmation.get('confirmation_url')})
@@ -132,8 +136,15 @@ class MiniApp:
             return respond('404 Not Found', {'error': 'Страница не найдена'})
         except LookupError:
             return respond('404 Not Found', {'error': 'Заказ не найден'})
-        except PriceChanged as error:
+        except SavedCheckoutMismatch as error:
+            order = error.order
+            return respond('409 Conflict', {'error': str(error), 'saved_checkout': {
+                'order_id': order.order_id, 'final_price': order.final_price,
+                'promo_code': order.promo_code}})
+        except (PriceChanged, PromoPriceChanged) as error:
             return respond('409 Conflict', {'error': str(error), 'reload': True})
+        except PromoUnavailable as error:
+            return respond('422 Unprocessable Entity', {'error': str(error)})
         except (ValueError, TypeError):
             return respond('400 Bad Request', {'error': 'Проверь выбранный тариф и адрес e-mail'})
         except httpx.HTTPError:
