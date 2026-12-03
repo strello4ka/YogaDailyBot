@@ -159,7 +159,9 @@ function createPromo({api, selected, updatePrice, isPreview, isPaying}) {
   return {
     reset,
     updateButton(tariff) {
-      button.disabled = isPreview() || !tariff || !input.value.trim();
+      button.classList.toggle('is-applied', Boolean(applied));
+      button.setAttribute('aria-label', applied ? 'Промокод применён' : 'Применить промокод');
+      button.disabled = Boolean(applied) || isPreview() || !tariff || !input.value.trim();
     },
     canCheckout() {
       if (!input.value.trim() || applied) return true;
