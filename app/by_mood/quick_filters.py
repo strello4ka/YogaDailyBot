@@ -28,7 +28,7 @@ class QuickFilter:
 QUICK_FILTERS: dict[str, QuickFilter] = {
     "lazy": QuickFilter(
         slug="lazy",
-        label="Ленивые дни",
+        label="ленивые дни",
         filter_key="lazy",
         where_sql=(
             " AND LOWER(TRIM(COALESCE(yp.difficulty, ''))) = 'сверх низкая' "
@@ -38,7 +38,7 @@ QUICK_FILTERS: dict[str, QuickFilter] = {
     ),
     "no_mat": QuickFilter(
         slug="no_mat",
-        label="Без коврика",
+        label="без коврика",
         filter_key="no_mat",
         where_sql=" AND yp.without_mat = TRUE ",
         empty_message=(
@@ -48,7 +48,7 @@ QUICK_FILTERS: dict[str, QuickFilter] = {
     ),
     "healthy_back": QuickFilter(
         slug="healthy_back",
-        label="Здоровая спина",
+        label="здоровая спина",
         filter_key="healthy_back",
         where_sql=(
             " AND %s = ANY(COALESCE(yp.teg, ARRAY[]::TEXT[])) "
@@ -59,7 +59,7 @@ QUICK_FILTERS: dict[str, QuickFilter] = {
     ),
     "relax": QuickFilter(
         slug="relax",
-        label="Расслабление",
+        label="расслабление",
         filter_key="relax",
         where_sql=(
             " AND %s = ANY(COALESCE(yp.teg, ARRAY[]::TEXT[])) "
@@ -70,7 +70,7 @@ QUICK_FILTERS: dict[str, QuickFilter] = {
     ),
     "hard": QuickFilter(
         slug="hard",
-        label="Хард",
+        label="хард",
         filter_key="hard",
         where_sql=(
             " AND LOWER(TRIM(COALESCE(yp.difficulty, ''))) = 'сверх высокая' "
@@ -80,7 +80,7 @@ QUICK_FILTERS: dict[str, QuickFilter] = {
     ),
     "long": QuickFilter(
         slug="long",
-        label="Длинные",
+        label="длинные",
         filter_key="long",
         where_sql=" AND yp.time_practices > 45 ",
         empty_message="Не нашлось практик длиннее 45 минут. Попробуй другой фильтр.",
@@ -95,7 +95,7 @@ QUICK_FILTERS: dict[str, QuickFilter] = {
     ),
     "five": QuickFilter(
         slug="five",
-        label="Мини",
+        label="мини",
         filter_key="five",
         where_sql=" AND yp.time_practices <= 8 AND yp.time_practices > 0 ",
         empty_message=(
@@ -104,7 +104,7 @@ QUICK_FILTERS: dict[str, QuickFilter] = {
     ),
     "day": QuickFilter(
         slug="day",
-        label="Практика дня",
+        label="практика дня",
         filter_key="day",
         empty_message=(
             "Сейчас не нашлось подходящей практики в базе. "

@@ -174,15 +174,6 @@ class SelfDecideTegTest(unittest.TestCase):
 
 
 class QuickFiltersTest(unittest.TestCase):
-    def test_default_buttons_replace_hard_and_long(self):
-        specs = quick_filters.get_active_quick_filters()
-        labels = [spec.label for spec in specs]
-
-        self.assertIn("Здоровая спина", labels)
-        self.assertIn("Расслабление", labels)
-        self.assertNotIn("Хард", labels)
-        self.assertNotIn("Длинные", labels)
-
     def test_toggle_controls_order_and_ignores_duplicates(self):
         specs = quick_filters.get_active_quick_filters("hard,relax,hard,long")
 
@@ -198,14 +189,18 @@ class QuickFiltersTest(unittest.TestCase):
         )
 
     def test_both_surfaces_use_same_default_buttons(self):
-        reply_labels = [
-            button.text
-            for row in get_by_mood_reply_keyboard().keyboard
-            for button in row
+        expected = [
+            ["ленивые дни", "без коврика"],
+            ["здоровая спина", "расслабление"],
+            ["мини", "strello4ka"],
+            ["хард", "длинные"],
+            ["практика дня", "САМ решу"],
         ]
-        inline_labels = keyboard_labels(get_extra_practices_inline_keyboard())
+        reply = get_by_mood_reply_keyboard().keyboard
+        inline = get_extra_practices_inline_keyboard().inline_keyboard
 
-        self.assertEqual(reply_labels, inline_labels)
+        self.assertEqual([[button.text for button in row] for row in reply], expected)
+        self.assertEqual([[button.text for button in row] for row in inline], expected)
 
     def test_tag_quick_filters_use_parameterized_teg_search(self):
         healthy_back = quick_filters.get_quick_filter("healthy_back")
