@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 
 from telegram import Update
-from telegram.error import TelegramError
+from telegram.error import BadRequest, TelegramError
 from telegram.ext import ContextTypes
 
 logger = logging.getLogger(__name__)
@@ -24,8 +24,10 @@ async def breathing_command(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     try:
         await context.bot._post("sendWidget", payload)
     except TelegramError as exc:
-        logger.warning("Breathing widget send failed (%s)", type(exc).__name__)
+        if isinstance(exc, BadRequest):
+            logger.warning("Breathing widget send failed (BadRequest): %r", str(exc)[:300])
+        else:
+            logger.warning("Breathing widget send failed (%s)", type(exc).__name__)
         await message.reply_text(
-            "Этот виджет пока не поддерживается в твоей версии Telegram. "
-            "Обнови приложение и попробуй снова."
+            "Не удалось отправить дыхательный виджет. Попробуй чуть позже."
         )
