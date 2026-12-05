@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from telegram.error import BadRequest
 
 from app.handlers.breathing import breathing_command
+from app.handlers.secret import ADMIN_USER_ID
 
 
 class FakeBot:
@@ -19,10 +20,23 @@ class FakeBot:
 
 
 class BreathingWidgetTests(unittest.TestCase):
+    def test_ignores_non_admin_in_private_chat(self):
+        bot = FakeBot()
+        update = SimpleNamespace(
+            effective_user=SimpleNamespace(id=ADMIN_USER_ID + 1),
+            effective_chat=SimpleNamespace(id=42, type="private"),
+            effective_message=SimpleNamespace(is_topic_message=False, message_thread_id=None),
+        )
+
+        asyncio.run(breathing_command(update, SimpleNamespace(bot=bot)))
+
+        self.assertEqual(bot.calls, [])
+
     def test_sends_square_mvp_widget(self):
         bot = FakeBot()
         message = SimpleNamespace(is_topic_message=False, message_thread_id=None)
         update = SimpleNamespace(
+            effective_user=SimpleNamespace(id=ADMIN_USER_ID),
             effective_chat=SimpleNamespace(id=42, type="private"),
             effective_message=message,
         )
@@ -49,6 +63,7 @@ class BreathingWidgetTests(unittest.TestCase):
             reply_text=reply_text,
         )
         update = SimpleNamespace(
+            effective_user=SimpleNamespace(id=ADMIN_USER_ID),
             effective_chat=SimpleNamespace(id=42, type="private"),
             effective_message=message,
         )

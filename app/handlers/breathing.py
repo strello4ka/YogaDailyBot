@@ -7,11 +7,17 @@ from telegram import Update
 from telegram.error import BadRequest, TelegramError
 from telegram.ext import ContextTypes
 
+from .secret import ADMIN_USER_ID
+
 logger = logging.getLogger(__name__)
 
 
 async def breathing_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Send the local breathing widget to a private chat."""
+    """Send the local breathing widget to the admin in a private chat."""
+    user = update.effective_user
+    if user is None or user.id != ADMIN_USER_ID:
+        return
+
     chat = update.effective_chat
     message = update.effective_message
     if not chat or chat.type != "private" or not message:
