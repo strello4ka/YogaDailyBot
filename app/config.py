@@ -16,7 +16,7 @@ CHALLENGE_START_DATE: str = os.getenv("CHALLENGE_START_DATE", "")
 CHALLENGE_START_PRACTICE_ID: str = os.getenv("CHALLENGE_START_PRACTICE_ID", "")
 QUICK_PRACTICE_FILTERS: str = os.getenv(
     "QUICK_PRACTICE_FILTERS",
-    "lazy,no_mat,healthy_back,relax,strello4ka,five,day,self",
+    "lazy,no_mat,healthy_back,relax,five,strello4ka,hard,long,day,self",
 )
 # Шаг подписки сохранён в коде, но скрыт до запуска оплаты.
 # Для возврата шага достаточно задать SUBSCRIPTION_ONBOARDING_ENABLED=true.
