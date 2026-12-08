@@ -4,7 +4,7 @@ import types
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from telegram.constants import ChatType
 
@@ -109,13 +109,26 @@ class BlockActivityTest(unittest.IsolatedAsyncioTestCase):
         module, fake_db = _load_block_module()
 
         context = SimpleNamespace(user_data={})
-        await module.handle_user_block_event(
-            self._member_update(module.ChatMemberStatus.MEMBER),
-            context,
-        )
+        with patch("app.onboarding.flow.needs_legacy_onboarding", return_value=False):
+            await module.handle_user_block_event(
+                self._member_update(module.ChatMemberStatus.MEMBER),
+                context,
+            )
 
         fake_db.set_user_blocked.assert_called_once_with(123, False)
         self.assertTrue(context.user_data["just_unblocked"])
+
+    async def test_unblocked_legacy_user_gets_start_prompt(self):
+        module, _ = _load_block_module()
+        context = SimpleNamespace(user_data={})
+        with (
+            patch("app.onboarding.flow.needs_legacy_onboarding", return_value=True),
+            patch("app.onboarding.flow.send_legacy_start_prompt", new_callable=AsyncMock) as send,
+        ):
+            await module.handle_user_block_event(
+                self._member_update(module.ChatMemberStatus.MEMBER), context,
+            )
+        send.assert_awaited_once_with(context, 123)
 
 
 if __name__ == "__main__":

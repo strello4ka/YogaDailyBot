@@ -6,7 +6,7 @@ import logging
 import time
 from datetime import datetime, timedelta
 
-from telegram import ReplyKeyboardMarkup, ReplyKeyboardRemove, ReplyParameters
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup, ReplyKeyboardRemove, ReplyParameters
 from telegram.ext import ApplicationHandlerStop
 
 from app.onboarding import messages as copy
@@ -15,6 +15,7 @@ from app.keyboards import COMMON_REPLY_KEYBOARD_VERSION, get_common_reply_keyboa
 from app.onboarding.state import load_state, pending_states, save_state
 
 WELCOME_BUTTONS = [["Покажи пример", "Настроить бот"]]
+LEGACY_START_CALLBACK = "onboarding_legacy_start"
 
 logger = logging.getLogger(__name__)
 
@@ -239,7 +240,7 @@ async def _start_pending_challenge(context, state):
 
 
 async def begin(update, context):
-    """Called after the production reset has already been confirmed/applied."""
+    """Запускает актуальный онбординг для подготовленной записи пользователя."""
     for key in (
         "waiting_for_practice_suggestion", "waiting_for_time", "is_time_change",
         "waiting_for_challenge_time", "pending_challenge_practice_id",
@@ -254,6 +255,45 @@ async def begin(update, context):
     await _send_step(context, state)
 
 
+def needs_legacy_onboarding(user_id):
+    from data.db import get_user_bot_mode, is_user_onboarding_required
+
+    return (
+        is_user_onboarding_required(user_id)
+        and get_user_bot_mode(user_id) in ("pending", "daily")
+        and load_state(user_id) is None
+    )
+
+
+async def send_legacy_start_prompt(context, chat_id):
+    await context.bot.send_message(
+        chat_id=chat_id,
+        text="Я обновился — теперь все практики и расписание всегда под рукой 🧡\n\n"
+             "Нажми «Старт», чтобы настроить бота.",
+        reply_markup=InlineKeyboardMarkup(
+            [[InlineKeyboardButton("Старт", callback_data=LEGACY_START_CALLBACK)]]
+        ),
+    )
+
+
+async def prompt_legacy_onboarding(update, context):
+    user = update.effective_user
+    if not user or not await asyncio.to_thread(needs_legacy_onboarding, user.id):
+        return
+    from data.db import clear_user_blocked_if_needed
+    await asyncio.to_thread(clear_user_blocked_if_needed, user.id)
+    await send_legacy_start_prompt(context, update.effective_chat.id)
+    raise ApplicationHandlerStop
+
+
+async def start_legacy_onboarding(update, context):
+    query = update.callback_query
+    await query.answer()
+    if await asyncio.to_thread(needs_legacy_onboarding, update.effective_user.id):
+        context.user_data.pop("just_unblocked", None)
+        await begin(update, context)
+
+
 async def start_command(update, context):
     from data.db import clear_user_blocked_if_needed, user_exists
     from app.keyboards import get_restart_confirm_keyboard
@@ -261,6 +301,12 @@ async def start_command(update, context):
     user_id = update.effective_user.id
     just_unblocked = bool(context.user_data.pop("just_unblocked", False))
     was_stale_blocked = clear_user_blocked_if_needed(user_id)
+    if await asyncio.to_thread(needs_legacy_onboarding, user_id):
+        if was_stale_blocked:
+            await send_legacy_start_prompt(context, update.effective_chat.id)
+        else:
+            await begin(update, context)
+        return
     if just_unblocked or was_stale_blocked:
         await update.effective_message.reply_text(
             "С возвращением 🧡",

@@ -105,20 +105,23 @@ def install_subscriptions(application, environment, connection_factory):
                                         name='subscription_reminders',
                                         job_kwargs={'max_instances': 1, 'coalesce': True})
 def requested_feature(text, callback, *, waiting_for_time=False):
+    from app.handlers.keyboard_refresh import OLD_FILTER_CALLBACKS, OLD_REPLY_BUTTONS
+    if text in OLD_REPLY_BUTTONS or callback.startswith(OLD_FILTER_CALLBACKS):
+        return None
     command = text.split(maxsplit=1)[0].split("@", 1)[0].lower() if text.strip() else ""
     if command == "/favorite" or callback.startswith("fav_"):
         return Feature.FAVORITES
-    if (command == "/schedule" or text.lower() in ("расписание", "изменить время")
+    if (command == "/schedule" or text.lower() == "расписание"
             or callback.startswith("schedule_") or (waiting_for_time and not command.startswith("/") and not callback)):
         return Feature.SCHEDULE
-    if callback.startswith(("self_", "extra_")):
+    if callback.startswith("self_"):
         return Feature.SELECTION
-    if text.lower() in ("🔒 подобрать практику", "подобрать практику", "еще практики", "ещё практики"):
+    if text.lower() in ("🔒 подобрать практику", "подобрать практику"):
         return Feature.SELECTION
     # Catalog can change through existing configuration; avoid duplicating its labels.
-    from app.by_mood.quick_filters import QUICK_FILTERS
+    from app.by_mood.quick_filters import get_active_quick_filters
     if any(text.casefold() == spec.label.casefold() and spec.slug != "day"
-           for spec in QUICK_FILTERS.values()):
+           for spec in get_active_quick_filters()):
         return Feature.SELECTION
     return None
 
@@ -141,7 +144,7 @@ async def guard_update(update, context):
     callback = (update.callback_query.data or "") if update.callback_query else ""
     command = text.split(maxsplit=1)[0].split("@", 1)[0].lower() if text.strip() else ""
     url = context.bot_data["subscription_miniapp_url"]
-    if command in ("/start", "/change_mode") or callback.startswith("start_restart_"):
+    if command == "/start" or callback.startswith("start_restart_"):
         # Preserve the existing restart confirmation and unblock flow.
         return
     if command == "/donate":

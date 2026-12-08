@@ -9,7 +9,6 @@ from data.db import (
     get_available_combined_difficulties,
     get_available_combined_tegs,
     pick_random_combined_mood_pool,
-    remove_extra_practices_inline_message,
 )
 
 from .send_utils import deliver_by_mood_practice
@@ -351,8 +350,6 @@ async def handle_difficulty_callback(
     chat = update.effective_chat
     if not user or not chat:
         return
-
-    remove_extra_practices_inline_message(user.id, chat.id, query.message.message_id)
 
     filter_key = f"self_{time_key}_{teg_key}_{difficulty_key}"
     wh_time, par_time = _sql_for_time_choice(time_label)

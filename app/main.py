@@ -10,13 +10,10 @@ from telegram.ext import Application, CommandHandler, CallbackQueryHandler, Mess
 from telegram import Update
 
 from .config import BOT_TOKEN
-from .onboarding import (
-    start_restart_no_callback,
-    handle_time_input,
-)
+from .onboarding import start_restart_no_callback
 from .daily.set_time import handle_time_change_input
 from .handlers.reply_handlers import handle_reply_button, get_practice_command
-from .handlers.keyboard_refresh import refresh_old_user_keyboard
+from .handlers.keyboard_refresh import OLD_REPLY_BUTTONS, refresh_old_user_keyboard
 from .handlers.schedule import (
     SCHEDULE_MENU_TIME_KEY,
     cancel_schedule_menu_time,
@@ -98,6 +95,9 @@ from .handlers.favorites import (
 )
 from .bot_commands import setup_bot_commands
 from .onboarding.flow import (
+    LEGACY_START_CALLBACK,
+    prompt_legacy_onboarding,
+    start_legacy_onboarding,
     start_command,
     restart_yes as start_restart_yes_callback,
     guard_callback as onboarding_guard_callback,
@@ -115,12 +115,6 @@ from app.by_mood.self_decide import handle_difficulty_callback as by_mood_self_d
 from app.by_mood.self_decide import handle_teg_callback as by_mood_self_teg_callback
 from app.by_mood.self_decide import handle_time_callback as by_mood_self_time_callback
 from app.by_mood.quick_filters import get_active_quick_filters
-from app.daily.extra_practices import (
-    handle_extra_mood_callback,
-    handle_extra_self_difficulty_callback,
-    handle_extra_self_teg_callback,
-    handle_extra_self_time_callback,
-)
 
 
 async def suggest_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -183,9 +177,8 @@ async def handle_text_input(update: Update, context):
         # Проверяем, это изменение времени или онбординг
         if context.user_data.get('is_time_change'):
             await handle_time_change_input(update, context)
-        else:
-            await handle_time_input(update, context)
-        return
+            return
+        context.user_data.pop('waiting_for_time', None)
 
     from data.db import get_user_bot_mode, is_user_onboarding_required
 
@@ -196,18 +189,6 @@ async def handle_text_input(update: Update, context):
     ):
         await handle_challenge_time_input(update, context)
         return
-
-    if (
-        update.effective_user
-        and is_user_onboarding_required(update.effective_user.id)
-        and get_user_bot_mode(update.effective_user.id) in ("pending", "daily")
-    ):
-        from app.onboarding import validate_time_format
-
-        is_valid, _ = validate_time_format(update.message.text or "")
-        if is_valid:
-            await handle_time_input(update, context)
-            return
 
     # Если никакое состояние не установлено, сбрасываем возможные "зависшие" состояния
     # и игнорируем сообщение (это может быть обычное сообщение пользователя)
@@ -353,8 +334,12 @@ def main():
     application.add_handler(CallbackQueryHandler(onboarding_guard_callback), group=-1)
 
     # Регистрируем обработчики команд
+    application.add_handler(
+        MessageHandler(filters.UpdateType.MESSAGE & ~filters.COMMAND & filters.ChatType.PRIVATE, prompt_legacy_onboarding),
+        group=-7,
+    )
     application.add_handler(CommandHandler("start", start_command))
-    application.add_handler(CommandHandler("change_mode", start_command))
+    application.add_handler(CallbackQueryHandler(start_legacy_onboarding, pattern=f"^{LEGACY_START_CALLBACK}$"))
     application.add_handler(CommandHandler("suggest", suggest_command))
     application.add_handler(CommandHandler("donate", donate_command))
     application.add_handler(CommandHandler("progress", progress_command))
@@ -403,12 +388,6 @@ def main():
     application.add_handler(CallbackQueryHandler(by_mood_self_time_callback, pattern="^self_time:"))
     application.add_handler(CallbackQueryHandler(by_mood_self_teg_callback, pattern="^self_teg:"))
     application.add_handler(CallbackQueryHandler(by_mood_self_difficulty_callback, pattern="^self_difficulty:"))
-    application.add_handler(CallbackQueryHandler(handle_extra_mood_callback, pattern="^extra_mood:"))
-    application.add_handler(CallbackQueryHandler(handle_extra_self_time_callback, pattern="^extra_self_time:"))
-    application.add_handler(CallbackQueryHandler(handle_extra_self_teg_callback, pattern="^extra_self_teg:"))
-    application.add_handler(
-        CallbackQueryHandler(handle_extra_self_difficulty_callback, pattern="^extra_self_difficulty:")
-    )
 
     # Старые кнопки донатов не должны запускать удалённый сценарий.
     application.add_handler(CallbackQueryHandler(
@@ -425,19 +404,10 @@ def main():
     application.add_handler(CallbackQueryHandler(handle_progress_reset_yes_callback, pattern="^progress_reset_yes$"))
     application.add_handler(CallbackQueryHandler(handle_progress_reset_no_callback, pattern="^progress_reset_no$"))
     
-    # Reply-кнопки Daily и By mood (один обработчик — внутри проверяется режим)
+    # Текущие reply-кнопки и тексты старой клавиатуры для её обновления.
     reply_buttons = [
-        "ленивые дни",
-        "без коврика",
-        "здоровая спина",
-        "расслабление",
-        "мини",
-        "strello4ka",
-        "хард",
-        "практика дня",
         "Практика дня",
         "🔒 Подобрать практику",
-        "САМ решу",
         "расписание",
         "Покажи пример",
         "Настроить бот",
@@ -446,9 +416,7 @@ def main():
         "Настроить расписание",
         "Выбрать время",
         "Последний шаг",
-        "Изменить время",
-        "Советы",
-        "Еще практики",
+        *OLD_REPLY_BUTTONS,
     ]
     reply_buttons.extend(spec.label for spec in get_active_quick_filters())
     escaped = [re.escape(b) for b in reply_buttons]

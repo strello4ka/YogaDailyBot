@@ -9,9 +9,8 @@ from telegram import Update
 from telegram.ext import ContextTypes
 
 from app.by_mood.quick_filters import (
-    QUICK_FILTERS,
     get_active_quick_filter_by_label,
-    get_active_quick_filters,
+    get_quick_filter,
     record_quick_filter_click,
     select_and_deliver_quick_filter,
 )
@@ -21,8 +20,6 @@ PRACTICE_KEYBOARD_HINT = "разверни кнопки клавиатуры, ч
 PRACTICE_KEYBOARD_TUTORIAL = (
     Path(__file__).resolve().parent.parent / "content" / "practice_keyboard_tutorial.mp4"
 )
-_ALIASES = {spec.label.lower(): spec.label for spec in QUICK_FILTERS.values()}
-_BY_MOOD_LABELS = frozenset(_ALIASES) | {"САМ решу"}
 
 
 async def get_practice_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -70,18 +67,7 @@ async def get_practice_command(update: Update, context: ContextTypes.DEFAULT_TYP
 
 
 async def handle_reply_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Обработчик нажатий кнопок Reply-клавиатуры.
-    
-    Обрабатывает текстовые сообщения, соответствующие кнопкам Reply-клавиатуры:
-    - "Изменить время" - переадресация к обработчику изменения времени
-    - "Предложить практику" - переадресация к обработчику предложения практик
-    - "Советы" - переадресация к обработчику советов
-    - "Донаты" - переадресация к обработчику донатов
-    
-    Args:
-        update: Объект обновления от Telegram
-        context: Контекст бота
-    """
+    """Обрабатывает кнопки онбординга, расписания и быстрых фильтров."""
     from app.onboarding.flow import handle_reply as handle_onboarding_reply
     if await handle_onboarding_reply(update, context):
         return
@@ -94,17 +80,8 @@ async def handle_reply_button(update: Update, context: ContextTypes.DEFAULT_TYPE
     from app.handlers.schedule import cancel_schedule_menu_time
     cancel_schedule_menu_time(context)
 
-    if message_text == "Еще практики":
-        from app.daily.extra_practices import send_extra_practices_intro, user_may_use_extra_practices
-
-        if user_id and user_may_use_extra_practices(user_id):
-            await send_extra_practices_intro(update, context)
-        elif user_id:
-            await update.message.reply_text(
-                "Кнопка «Еще практики» работает в режимах *Daily* и *Challenge*. "
-                "Сейчас у тебя другой режим — переключись через /change_mode, если нужно.",
-                parse_mode="Markdown",
-            )
+    from app.handlers.keyboard_refresh import OLD_REPLY_BUTTONS
+    if message_text in OLD_REPLY_BUTTONS:
         return
 
     if message_text == "расписание":
@@ -112,43 +89,27 @@ async def handle_reply_button(update: Update, context: ContextTypes.DEFAULT_TYPE
         await schedule_command(update, context)
         return
 
-    if user_id and get_user_bot_mode(user_id) in ("by_mood", "daily", "challenge") and (message_text.lower() in _ALIASES or message_text in _BY_MOOD_LABELS):
+    if user_id and get_user_bot_mode(user_id) in ("by_mood", "daily", "challenge") and (
+        message_text == "Практика дня"
+        or get_active_quick_filter_by_label(message_text) is not None
+    ):
         await _dispatch_by_mood_button(update, context, message_text)
         return
 
-    if message_text == "Изменить время":
-        # Редко: старая reply-клавиатура в Telegram после смены режима.
-        mode = get_user_bot_mode(user_id) if user_id else "pending"
-        if mode == "by_mood":
-            await update.message.reply_text(
-                "В режиме *By mood* рассылки по времени нет. "
-                "Чтобы снова настроить время — выбери *Daily* через /change_mode.",
-                parse_mode="Markdown",
-            )
-            return
-        from app.daily.set_time import handle_set_time_callback
-        await handle_set_time_callback(update, context)
-
-    elif message_text == "Советы":
-        print("=== Обработка кнопки 'Советы' ===")
-        from app.handlers.tips import handle_tips_callback
-        await handle_tips_callback(update, context)
-
-    else:
-        # Если текст не соответствует ни одной кнопке Reply-клавиатуры,
-        # сбрасываем состояние ожидания предложения практики (на случай если оно было установлено)
-        # и не обрабатываем (оставляем для других обработчиков)
-        context.user_data.pop('waiting_for_practice_suggestion', None)
-        return
+    context.user_data.pop('waiting_for_practice_suggestion', None)
 
 
 async def _dispatch_by_mood_button(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str):
-    canonical = _ALIASES.get(text.lower(), text)
-    spec = get_active_quick_filter_by_label(canonical)
-    if spec is None:
-        spec = next((item for item in QUICK_FILTERS.values() if item.label == canonical), None)
     user = update.effective_user
     chat = update.effective_chat
+    spec = get_active_quick_filter_by_label(text)
+    if spec is None and user and text == "Практика дня":
+        from datetime import datetime
+        from app.subscription.access import AccessState, current_subscription
+        from app.subscription.tariff import MOSCOW
+        subscription = await asyncio.to_thread(current_subscription, context, user.id)
+        if subscription is not None and subscription.state(datetime.now(MOSCOW)) == AccessState.FREE:
+            spec = get_quick_filter("day")
     if not spec or not user or not chat:
         return
 

@@ -28,7 +28,6 @@ async def finish_challenge_for_user(
     completed: Optional[int] = None,
 ) -> bool:
     """Выход: результат, затем отложенное предложение обычного расписания."""
-    from app.daily.extra_practices import strip_extra_practices_inline_keyboards
     from app.handlers.done import cancel_done_reminders, dismiss_done_reminders
 
     conn = get_connection()
@@ -49,7 +48,6 @@ async def finish_challenge_for_user(
         return False
     await cancel_done_reminders(context, user_id)
     dismiss_done_reminders(user_id)
-    await strip_extra_practices_inline_keyboards(context.bot, user_id)
     try:
         await context.bot.send_message(
             chat_id=chat_id,

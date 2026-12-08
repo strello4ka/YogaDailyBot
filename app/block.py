@@ -99,3 +99,6 @@ async def handle_user_block_event(update: Update, context: ContextTypes.DEFAULT_
         set_user_blocked(user_id, False)
         context.user_data["just_unblocked"] = True
         logger.info("Пользователь %s разблокировал бота", user_id)
+        from app.onboarding.flow import needs_legacy_onboarding, send_legacy_start_prompt
+        if await asyncio.to_thread(needs_legacy_onboarding, user_id):
+            await send_legacy_start_prompt(context, event.chat.id)
