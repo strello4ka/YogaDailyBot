@@ -11,10 +11,7 @@ fake_db = types.ModuleType("data.db")
 fake_db.get_available_combined_difficulties = lambda *_args, **_kwargs: set()
 fake_db.get_available_combined_tegs = lambda *_args, **_kwargs: set()
 fake_db.pick_random_combined_mood_pool = lambda *_args, **_kwargs: None
-fake_db.remove_extra_practices_inline_message = lambda *_args, **_kwargs: None
-fake_db.append_extra_practices_inline_message = lambda *_args, **_kwargs: None
 fake_db.get_user_bot_mode = lambda *_args, **_kwargs: "by_mood"
-fake_db.take_and_clear_extra_practices_inline_messages = lambda *_args, **_kwargs: []
 fake_db.PRACTICE_CATALOG_YOGA = "yoga"
 fake_db.PRACTICE_CATALOG_MOOD = "mood"
 sys.modules["data.db"] = fake_db
@@ -25,8 +22,6 @@ sys.modules["app.by_mood.send_utils"] = fake_send_utils
 
 from app.by_mood import self_decide
 from app.by_mood import quick_filters
-from app.daily.extra_practices import get_extra_practices_inline_keyboard
-from app.keyboards import get_by_mood_reply_keyboard
 
 if original_data_db is None:
     sys.modules.pop("data.db", None)
@@ -187,20 +182,6 @@ class QuickFiltersTest(unittest.TestCase):
             [spec.slug for spec in quick_filters.get_active_quick_filters("unknown")],
             ["self"],
         )
-
-    def test_both_surfaces_use_same_default_buttons(self):
-        expected = [
-            ["ленивые дни", "без коврика"],
-            ["здоровая спина", "расслабление"],
-            ["мини", "strello4ka"],
-            ["хард", "длинные"],
-            ["практика дня", "САМ решу"],
-        ]
-        reply = get_by_mood_reply_keyboard().keyboard
-        inline = get_extra_practices_inline_keyboard().inline_keyboard
-
-        self.assertEqual([[button.text for button in row] for row in reply], expected)
-        self.assertEqual([[button.text for button in row] for row in inline], expected)
 
     def test_tag_quick_filters_use_parameterized_teg_search(self):
         healthy_back = quick_filters.get_quick_filter("healthy_back")

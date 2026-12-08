@@ -4,25 +4,20 @@ Contains all inline keyboards used in the bot interface.
 
 from typing import Optional
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup, KeyboardButton
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup
 
 from app.by_mood.quick_filters import get_active_quick_filters
 from app.practice_ref import format_practice_callback
 
-COMMON_REPLY_KEYBOARD_VERSION = 2
+COMMON_REPLY_KEYBOARD_VERSION = 3
 
 
 def get_common_reply_keyboard():
     """Mode-free practice keyboard which the user may collapse manually."""
+    buttons = [spec.label for spec in get_active_quick_filters()]
     return ReplyKeyboardMarkup(
-        [
-            ["ленивые дни", "без коврика"],
-            ["здоровая спина", "расслабление"],
-            ["мини", "strello4ka"],
-            ["хард", "практика дня"],
-            ["САМ решу"],
-            ["расписание"],
-        ],
+        [buttons[index:index + 2] for index in range(0, len(buttons), 2)]
+        + [["расписание"]],
         resize_keyboard=True,
         one_time_keyboard=False,
     )
@@ -37,39 +32,12 @@ def onboarding_reply_keyboard(rows):
     )
 
 
-def get_mode_choice_keyboard():
-    """Inline: выбор режима после /start или /change_mode."""
-    keyboard = [
-        [
-            InlineKeyboardButton("Daily", callback_data="mode_pick_daily"),
-            InlineKeyboardButton("By mood", callback_data="mode_pick_by_mood"),
-        ]
-    ]
-    return InlineKeyboardMarkup(keyboard)
-
-
-def get_start_onboarding_keyboard():
-    """Первый экран /start: пример практики или переход к выбору режима."""
-    keyboard = [
-        [InlineKeyboardButton("Посмотреть пример", callback_data="onboarding_show_example")],
-        [InlineKeyboardButton("Выбрать режим", callback_data="onboarding_open_mode_choice")],
-    ]
-    return InlineKeyboardMarkup(keyboard)
-
-
 def get_restart_confirm_keyboard():
     """Подтверждение повторного /start: полный сброс прогресса и избранного."""
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("Да, перезапустить", callback_data="start_restart_yes")],
         [InlineKeyboardButton("Нет", callback_data="start_restart_no")],
     ])
-
-
-def get_choose_mode_keyboard():
-    """Кнопка под примером практики для перехода к выбору режима."""
-    return InlineKeyboardMarkup(
-        [[InlineKeyboardButton("Выбрать режим", callback_data="onboarding_open_mode_choice")]]
-    )
 
 
 def get_welcome_keyboard():
@@ -206,27 +174,3 @@ def get_favorites_carousel_keyboard(
             nav.append(InlineKeyboardButton("➡️", callback_data=f"fav_nav:{index + 1}"))
         rows.append(nav)
     return InlineKeyboardMarkup(rows)
-
-
-def get_main_reply_keyboard():
-    """Reply-клавиатура режима Daily и Challenge: время, советы и доп. практики."""
-    keyboard = [
-        [KeyboardButton("Изменить время"), KeyboardButton("Советы")],
-        [KeyboardButton("Еще практики")],
-    ]
-    return ReplyKeyboardMarkup(
-        keyboard,
-        resize_keyboard=True,
-        one_time_keyboard=False,
-    )
-
-
-def get_by_mood_reply_keyboard():
-    """Reply-клавиатура режима By mood: фильтры по запросу."""
-    buttons = [KeyboardButton(spec.label) for spec in get_active_quick_filters()]
-    keyboard = [buttons[index : index + 2] for index in range(0, len(buttons), 2)]
-    return ReplyKeyboardMarkup(
-        keyboard,
-        resize_keyboard=True,
-        one_time_keyboard=False,
-    )

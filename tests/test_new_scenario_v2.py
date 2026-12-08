@@ -124,9 +124,10 @@ class NewScenarioCopyTest(unittest.TestCase):
         self.assertTrue(handled)
         self.assertEqual(transition.await_args.args[2], "subscription")
 
+    @patch("app.onboarding.flow.needs_legacy_onboarding", return_value=False)
     @patch("data.db.clear_user_blocked_if_needed", return_value=False)
     @patch("data.db.user_exists", return_value=True)
-    def test_start_after_unblock_restores_menu_without_restart_warning(self, _exists, _clear):
+    def test_start_after_unblock_restores_menu_without_restart_warning(self, _exists, _clear, _legacy):
         message = SimpleNamespace(reply_text=AsyncMock())
         update = SimpleNamespace(
             effective_user=SimpleNamespace(id=1),
@@ -139,9 +140,10 @@ class NewScenarioCopyTest(unittest.TestCase):
         self.assertEqual(message.reply_text.await_args.args[0], "С возвращением 🧡")
         self.assertNotIn("just_unblocked", context.user_data)
 
+    @patch("app.onboarding.flow.needs_legacy_onboarding", return_value=False)
     @patch("data.db.clear_user_blocked_if_needed", return_value=True)
     @patch("data.db.user_exists", return_value=True)
-    def test_start_with_stale_block_restores_menu(self, _exists, _clear):
+    def test_start_with_stale_block_restores_menu(self, _exists, _clear, _legacy):
         message = SimpleNamespace(reply_text=AsyncMock())
         update = SimpleNamespace(
             effective_user=SimpleNamespace(id=1),
@@ -152,9 +154,10 @@ class NewScenarioCopyTest(unittest.TestCase):
 
         self.assertEqual(message.reply_text.await_args.args[0], "С возвращением 🧡")
 
+    @patch("app.onboarding.flow.needs_legacy_onboarding", return_value=False)
     @patch("data.db.clear_user_blocked_if_needed", return_value=False)
     @patch("data.db.user_exists", return_value=True)
-    def test_regular_repeated_start_keeps_restart_confirmation(self, _exists, _clear):
+    def test_regular_repeated_start_keeps_restart_confirmation(self, _exists, _clear, _legacy):
         from app.onboarding import START_RESTART_WARNING
 
         message = SimpleNamespace(reply_text=AsyncMock())
@@ -166,6 +169,56 @@ class NewScenarioCopyTest(unittest.TestCase):
         __import__("asyncio").run(start_command(update, SimpleNamespace(user_data={})))
 
         self.assertEqual(message.reply_text.await_args.args[0], START_RESTART_WARNING)
+
+    @patch("app.onboarding.flow.begin", new_callable=AsyncMock)
+    @patch("app.onboarding.flow.needs_legacy_onboarding", return_value=True)
+    @patch("data.db.clear_user_blocked_if_needed", return_value=False)
+    def test_legacy_start_enters_onboarding_without_reset(self, _clear, _legacy, begin):
+        message = SimpleNamespace(reply_text=AsyncMock())
+        update = SimpleNamespace(effective_user=SimpleNamespace(id=1), effective_message=message)
+        context = SimpleNamespace(user_data={})
+        with patch("data.db.set_user_onboarding_required") as reset:
+            __import__("asyncio").run(start_command(update, context))
+        begin.assert_awaited_once_with(update, context)
+        reset.assert_not_called()
+        message.reply_text.assert_not_awaited()
+
+    @patch("app.onboarding.flow.needs_legacy_onboarding", return_value=True)
+    @patch("data.db.clear_user_blocked_if_needed", return_value=False)
+    def test_legacy_user_gets_one_start_button_on_any_message(self, _clear, _legacy):
+        from telegram.ext import ApplicationHandlerStop
+        from app.onboarding.flow import LEGACY_START_CALLBACK, prompt_legacy_onboarding
+
+        update = SimpleNamespace(
+            effective_user=SimpleNamespace(id=1),
+            effective_chat=SimpleNamespace(id=10),
+            effective_message=SimpleNamespace(text="Привет"),
+        )
+        context = SimpleNamespace(bot=SimpleNamespace(send_message=AsyncMock()))
+        with self.assertRaises(ApplicationHandlerStop):
+            __import__("asyncio").run(prompt_legacy_onboarding(update, context))
+        markup = context.bot.send_message.await_args.kwargs["reply_markup"]
+        self.assertEqual(
+            [[(button.text, button.callback_data) for button in row] for row in markup.inline_keyboard],
+            [[("Старт", LEGACY_START_CALLBACK)]],
+        )
+
+    @patch("app.onboarding.flow.begin", new_callable=AsyncMock)
+    @patch("app.onboarding.flow.needs_legacy_onboarding", side_effect=[True, False])
+    def test_legacy_start_button_only_starts_onboarding_once(self, _legacy, begin):
+        from app.onboarding.flow import start_legacy_onboarding
+
+        query = SimpleNamespace(answer=AsyncMock())
+        update = SimpleNamespace(effective_user=SimpleNamespace(id=1), callback_query=query)
+        context = SimpleNamespace(user_data={"just_unblocked": True})
+
+        async def click_twice():
+            await start_legacy_onboarding(update, context)
+            await start_legacy_onboarding(update, context)
+
+        __import__("asyncio").run(click_twice())
+        begin.assert_awaited_once_with(update, context)
+        self.assertNotIn("just_unblocked", context.user_data)
 
     @patch("app.onboarding.flow._send_step", new_callable=AsyncMock)
     @patch("app.onboarding.flow.save_state")
@@ -269,6 +322,25 @@ class NewScenarioCopyTest(unittest.TestCase):
 
         needs_refresh.assert_not_called()
         bot.send_message.assert_not_awaited()
+
+    @patch("data.db.is_user_onboarding_required", return_value=False)
+    @patch("app.handlers.keyboard_refresh.mark_reply_keyboard_version")
+    @patch("app.handlers.keyboard_refresh.needs_reply_keyboard_refresh", return_value=False)
+    def test_old_filter_button_refreshes_already_current_keyboard(self, _needs, mark, _pending):
+        bot = SimpleNamespace(send_message=AsyncMock())
+        query = SimpleNamespace(data="extra_self_time:t10", answer=AsyncMock())
+        update = SimpleNamespace(
+            effective_user=SimpleNamespace(id=1),
+            effective_chat=SimpleNamespace(id=10),
+            effective_message=None,
+            callback_query=query,
+        )
+
+        __import__("asyncio").run(refresh_old_user_keyboard(update, SimpleNamespace(bot=bot)))
+
+        query.answer.assert_awaited_once()
+        bot.send_message.assert_awaited_once()
+        mark.assert_called_once()
 
     @patch("app.handlers.keyboard_refresh.needs_reply_keyboard_refresh")
     def test_restart_confirmation_does_not_send_keyboard_refresh(self, needs_refresh):
@@ -492,14 +564,22 @@ class NewScenarioCopyTest(unittest.TestCase):
             ["ленивые дни", "без коврика"],
             ["здоровая спина", "расслабление"],
             ["мини", "strello4ka"],
-            ["хард", "практика дня"],
-            ["САМ решу"],
+            ["хард", "длинные"],
+            ["практика дня", "САМ решу"],
             ["расписание"],
         ])
         self.assertFalse(keyboard.is_persistent)
 
     def test_onboarding_keyboard_is_persistent_only_during_onboarding(self):
         self.assertTrue(onboarding_reply_keyboard([["Дальше"]]).is_persistent)
+
+    @patch("app.by_mood.quick_filters.QUICK_PRACTICE_FILTERS", "day,self")
+    def test_disabled_filters_are_absent_from_keyboard_and_dispatch_lookup(self):
+        from app.by_mood.quick_filters import get_active_quick_filter_by_label
+
+        rows = [[button.text for button in row] for row in get_common_reply_keyboard().keyboard]
+        self.assertEqual(rows, [["практика дня", "САМ решу"], ["расписание"]])
+        self.assertIsNone(get_active_quick_filter_by_label("длинные"))
 
     def test_completed_practice_keeps_visible_noop_button(self):
         keyboard = get_practice_completed_keyboard(7, False)

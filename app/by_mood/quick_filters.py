@@ -1,4 +1,4 @@
-"""Каталог и конфигурация быстрых кнопок By mood / «Ещё практики»."""
+"""Каталог и конфигурация быстрых кнопок основной клавиатуры."""
 
 from __future__ import annotations
 
@@ -139,7 +139,7 @@ def get_active_quick_filters(raw_value: Optional[str] = None) -> tuple[QuickFilt
 
 def get_active_quick_filter_by_label(label: str) -> Optional[QuickFilter]:
     return next(
-        (spec for spec in get_active_quick_filters() if spec.label == label),
+        (spec for spec in get_active_quick_filters() if spec.label.casefold() == label.casefold()),
         None,
     )
 
