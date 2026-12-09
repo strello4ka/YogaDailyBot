@@ -44,7 +44,7 @@ def promo_quote(repository, user_id, tariff_code, value, now):
 
 def available_percent(cursor, user_id, code):
     cursor.execute("SELECT discount_percent FROM subscription_promo_codes "
-                   "WHERE code=%s AND is_active AND "
+                   "WHERE code=%s AND is_active AND NOT free_promo_codes AND "
                    "(telegram_user_id IS NULL OR telegram_user_id=%s) FOR SHARE",
                    (code, user_id))
     promo = cursor.fetchone()
@@ -64,3 +64,15 @@ def verify_reservation(cursor, order):
         return
     if available_percent(cursor, order.user_id, order.promo_code) != order.promo_percent:
         raise PromoPriceChanged('Скидка изменилась. Проверь актуальную цену.')
+
+
+def activate_lifetime(cursor, user_id, code, now):
+    cursor.execute(
+        "UPDATE subscription_accounts SET "
+        "free_promo_codes_activated_at=COALESCE(free_promo_codes_activated_at,%s), subscription_state='paid' "
+        "WHERE user_id=%s AND EXISTS (SELECT 1 FROM subscription_promo_codes "
+        "WHERE code=%s AND subscription_accounts.user_id=ANY(free_promo_user_ids) "
+        "AND free_promo_codes AND is_active) RETURNING free_promo_codes_activated_at",
+        (now, user_id, code),
+    )
+    return cursor.fetchone() is not None

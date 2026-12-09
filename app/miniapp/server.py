@@ -14,7 +14,7 @@ import httpx
 
 from app.onboarding.messages import OFFER_URL, PRIVACY_URL
 from app.payments.service import PriceChanged, SavedCheckoutMismatch
-from app.subscription.promo import PromoPriceChanged, PromoUnavailable, promo_quote
+from app.subscription.promo import PromoPriceChanged, PromoUnavailable, normalize_promo, promo_quote
 from app.subscription.old_users.prices import checkout_price
 from app.subscription.tariff import MOSCOW, TARIFFS, last_access_date
 from .auth import authenticate
@@ -94,6 +94,8 @@ class MiniApp:
             if profile is None:
                 return respond('403 Forbidden', {'error': 'Сначала пройди онбординг в боте'})
             if path == '/api/session':
+                if profile.lifetime:
+                    return respond('200 OK', {'lifetime': True})
                 email, trial_end, paid_end = profile.email, profile.trial_ends, profile.subscription_ends
                 note = ''
                 if paid_end and paid_end > now:
@@ -111,9 +113,14 @@ class MiniApp:
                                          'preview': False,
                                          'order_id': self.repository.open_order_id(user_id)})
             if path == '/api/promo':
+                code = normalize_promo(data.get('promo_code'))
+                if self.repository.activate_lifetime_promo(user_id, code, now):
+                    return respond('200 OK', {'lifetime': True})
                 return respond('200 OK', promo_quote(
-                    self.repository, user_id, data.get('tariff_code'), data.get('promo_code'), now))
+                    self.repository, user_id, data.get('tariff_code'), code, now))
             if path == '/api/payments':
+                if profile.lifetime:
+                    return respond('409 Conflict', {'error': 'Подписка активна', 'reload': True})
                 order_id = str(UUID(data['order_id']))
                 code = data['tariff_code']
                 if code not in TARIFFS:

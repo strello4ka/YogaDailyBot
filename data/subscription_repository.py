@@ -16,15 +16,16 @@ from app.subscription.old_users.repository import (CheckoutProfile, enroll as en
                                                    offer_from_values)
 from app.subscription.old_users.rules import GiftPeriod
 from app.subscription.tariff import PaidPeriod, local_time, midnight
-from app.subscription.promo import available_percent, verify_reservation
+from app.subscription.promo import activate_lifetime, available_percent, verify_reservation
 
 
 def _snapshot(row) -> Subscription:
-    trial_start, trial_end, paid_start, paid_end, gift_start, gift_end = row
+    trial_start, trial_end, paid_start, paid_end, gift_start, gift_end, *lifetime = row
     return Subscription(
         Trial(trial_start, trial_end) if trial_start is not None else None,
         PaidPeriod(paid_start, paid_end) if paid_start is not None else None,
         GiftPeriod(gift_start, gift_end) if gift_start is not None else None,
+        bool(lifetime and lifetime[0]),
     )
 
 
@@ -53,7 +54,7 @@ class SubscriptionRepository:
         with self._transaction() as cursor:
             cursor.execute(
                 "SELECT trial_started_at,trial_ends_at,subscription_starts,subscription_ends,"
-                "gift_starts,gift_ends "
+                "gift_starts,gift_ends,free_promo_codes_activated_at IS NOT NULL "
                 "FROM subscription_accounts WHERE user_id = %s", (user_id,),
             )
             row = cursor.fetchone()
@@ -73,12 +74,14 @@ class SubscriptionRepository:
             row = cursor.fetchone()
             if row[0] != expected_name or any(table is None for table in row[1:]):
                 raise ValueError("Wrong database or subscription migration has not been applied")
-            cursor.execute("SELECT is_old_user,gift_starts,gift_ends,offer_ends,special_offer_used_at "
+            cursor.execute("SELECT is_old_user,gift_starts,gift_ends,offer_ends,special_offer_used_at,"
+                           "free_promo_codes_activated_at "
                            "FROM subscription_accounts LIMIT 0")
             cursor.execute("SELECT base_price,final_price,special_offer_applied,offer_ends_at_order,"
                            "promo_code,promo_percent "
                            "FROM subscription_orders LIMIT 0")
-            cursor.execute("SELECT code,discount_percent,telegram_user_id,is_active "
+            cursor.execute("SELECT code,discount_percent,telegram_user_id,is_active,"
+                           "free_promo_codes,free_promo_user_ids "
                            "FROM subscription_promo_codes LIMIT 0")
             if self.payment_scope is not None:
                 # Fail at startup, not after the buyer returns from checkout.
@@ -137,13 +140,14 @@ class SubscriptionRepository:
     def checkout_profile(self, user_id):
         with self._transaction() as cursor:
             cursor.execute("SELECT email,trial_ends_at,subscription_ends,gift_starts,gift_ends,"
-                           "offer_ends,special_offer_used_at FROM subscription_accounts "
+                           "offer_ends,special_offer_used_at,free_promo_codes_activated_at IS NOT NULL "
+                           "FROM subscription_accounts "
                            "WHERE user_id=%s", (user_id,))
             row = cursor.fetchone()
             if not row:
                 return None
             offer = offer_from_values(row[3], row[4], row[5], row[6])
-            return CheckoutProfile(row[0], row[1], row[2], offer)
+            return CheckoutProfile(row[0], row[1], row[2], offer, bool(row[7:8] and row[7]))
 
     def checkout_price(self, user_id, tariff_code, now):
         profile = self.checkout_profile(user_id)
@@ -157,6 +161,10 @@ class SubscriptionRepository:
     def promo_percent(self, user_id, code):
         with self._transaction() as cursor:
             return available_percent(cursor, user_id, code)
+
+    def activate_lifetime_promo(self, user_id, code, now):
+        with self._transaction() as cursor:
+            return activate_lifetime(cursor, user_id, code, now)
 
     def old_user_reminder_context(self, user_id):
         """Reload the frozen offer and pending checkout before marketing sends."""
@@ -344,7 +352,7 @@ class SubscriptionRepository:
         """Persist expiry and stop ordinary Daily delivery without losing settings."""
         with self._transaction() as cursor:
             cursor.execute("SELECT trial_started_at,trial_ends_at,subscription_starts,subscription_ends,"
-                           "gift_starts,gift_ends "
+                           "gift_starts,gift_ends,free_promo_codes_activated_at IS NOT NULL "
                            "FROM subscription_accounts WHERE user_id = %s FOR UPDATE", (user_id,))
             row = cursor.fetchone()
             if row is None:
@@ -395,12 +403,12 @@ class SubscriptionRepository:
             )
             cursor.execute(
                 "SELECT trial_started_at,trial_ends_at,subscription_starts,subscription_ends,"
-                "gift_starts,gift_ends "
+                "gift_starts,gift_ends,free_promo_codes_activated_at IS NOT NULL "
                 "FROM subscription_accounts WHERE user_id = %s FOR UPDATE", (user_id,),
             )
             state = _snapshot(cursor.fetchone())
             # A paid account must not get a trial through an old onboarding button.
-            if state.trial is None and state.paid is None and state.gift is None:
+            if not state.lifetime and state.trial is None and state.paid is None and state.gift is None:
                 cursor.execute(
                     "UPDATE subscription_accounts SET trial_started_at = %s, trial_ends_at = %s, "
                     "updated_at = %s, subscription_state = 'trial' WHERE user_id = %s",

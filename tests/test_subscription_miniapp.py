@@ -54,6 +54,7 @@ class MiniAppHTTPTest(unittest.TestCase):
         self.repo, self.payments = Mock(), Mock()
         self.repo.checkout_profile.return_value = CheckoutProfile('user@example.org', None, None, None)
         self.repo.open_order_id.return_value = None
+        self.repo.activate_lifetime_promo.return_value = False
         self.auth = MiniAppAuthTest()
         self.app = MiniApp(repository=self.repo, payments=self.payments,
                            bot_token=self.auth.token, allowed_users={10},
@@ -215,6 +216,27 @@ class MiniAppHTTPTest(unittest.TestCase):
         self.assertEqual(status, '200 OK')
         self.assertEqual(json.loads(body), {'code': 'YOGA13', 'percent': 13, 'final_price': 30450})
         self.repo.promo_percent.assert_called_once_with(10, 'YOGA13')
+
+    def test_lifetime_promo_activates_for_authenticated_user_without_payment(self):
+        self.repo.activate_lifetime_promo.return_value = True
+        status, body = self.request('/api/promo', {
+            'init_data': self.auth.signed(), 'tariff_code': 'month',
+            'promo_code': ' family ', 'user_id': 999,
+        })
+        self.assertEqual(status, '200 OK')
+        self.assertEqual(json.loads(body), {'lifetime': True})
+        self.repo.activate_lifetime_promo.assert_called_once_with(10, 'FAMILY', self.app.clock())
+        self.repo.promo_percent.assert_not_called()
+        self.payments.checkout.assert_not_called()
+
+    def test_lifetime_session_and_checkout_do_not_offer_another_purchase(self):
+        self.repo.checkout_profile.return_value = CheckoutProfile(None, None, None, None, True)
+        status, body = self.request('/api/session')
+        self.assertEqual(status, '200 OK')
+        self.assertEqual(json.loads(body), {'lifetime': True})
+        status, _ = self.request('/api/payments')
+        self.assertEqual(status, '409 Conflict')
+        self.payments.checkout.assert_not_called()
 
     def test_client_amount_is_never_forwarded(self):
         order_id = str(uuid4())

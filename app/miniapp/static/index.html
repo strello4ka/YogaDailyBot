@@ -45,7 +45,9 @@
           <div class="promo-row">
             <input id="promo" type="text" maxlength="40" autocomplete="off" spellcheck="false"
                    placeholder="Ввести промокод" aria-label="Промокод" aria-describedby="promo-note">
-            <button id="apply-promo" class="primary promo-apply" type="button" disabled>Применить</button>
+            <button id="apply-promo" class="primary promo-apply" type="button" aria-label="Применить промокод" disabled>
+              <span aria-hidden="true">✓</span>
+            </button>
           </div>
           <small id="promo-note" role="status"></small>
         </div>

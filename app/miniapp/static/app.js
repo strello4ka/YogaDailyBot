@@ -147,6 +147,7 @@ function createPromo({api, selected, updatePrice, isPreview, isPaying}) {
     note.textContent = 'Проверяем промокод…';
     try {
       const quote = await api('/api/promo', {tariff_code: tariffCode, promo_code: code});
+      if (quote.lifetime) { showLifetimeAccess(); return; }
       if (requestRevision !== revision) return;
       applied = quote;
       note.textContent = `Промокод применён · скидка ${quote.percent}%`;
@@ -159,7 +160,9 @@ function createPromo({api, selected, updatePrice, isPreview, isPaying}) {
   return {
     reset,
     updateButton(tariff) {
-      button.disabled = isPreview() || !tariff || !input.value.trim();
+      button.classList.toggle('is-applied', Boolean(applied));
+      button.setAttribute('aria-label', applied ? 'Промокод применён' : 'Применить промокод');
+      button.disabled = Boolean(applied) || isPreview() || !tariff || !input.value.trim();
     },
     canCheckout() {
       if (!input.value.trim() || applied) return true;
@@ -249,6 +252,10 @@ function status(title, text) {
   $('resume').hidden = true;
   $('tariffs-button').hidden = true;
   $('close').hidden = true;
+}
+function showLifetimeAccess() {
+  status('Подписка активна', '');
+  $('close').hidden = !tg?.initData;
 }
 function rememberConfirmation(value) {
   confirmationUrl = '';
@@ -449,6 +456,7 @@ async function load() {
   }
   try {
     const data = await api('/api/session');
+    if (data.lifetime) { showLifetimeAccess(); return; }
     catalog = data.tariffs; preview = data.preview;
     emailInput.value = data.email;
     $('period-note').textContent = data.note; $('period-note').hidden = !data.note;
