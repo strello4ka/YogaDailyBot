@@ -30,6 +30,8 @@ def optional_tariff_keyboard(miniapp_url: str):
 
 
 def menu_text(subscription: Subscription, now: datetime, *, tariffs_available=True) -> str:
+    if subscription.lifetime:
+        return "✅ <b>Подписка активна</b>"
     state = subscription.state(now)
     if state in (AccessState.TRIAL, AccessState.TRIAL_PAID):
         starts_at = (subscription.paid.starts_at if state == AccessState.TRIAL_PAID
@@ -61,7 +63,7 @@ async def send_menu(bot, chat_id: int, subscription: Subscription,
                                   text=menu_text(subscription, now,
                                                  tariffs_available=bool(miniapp_url)),
                                   parse_mode="HTML",
-                                  reply_markup=optional_tariff_keyboard(miniapp_url))
+                                  reply_markup=None if subscription.lifetime else optional_tariff_keyboard(miniapp_url))
 
 
 def install_subscriptions(application, environment, connection_factory):

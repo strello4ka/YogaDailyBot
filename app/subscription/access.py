@@ -34,8 +34,11 @@ class Subscription:
     trial: Optional[Trial] = None
     paid: Optional[PaidPeriod] = None
     gift: Optional[GiftPeriod] = None
+    lifetime: bool = False
 
     def state(self, now: datetime) -> AccessState:
+        if self.lifetime:
+            return AccessState.PAID
         current = local_time(now)
         if self.paid and local_time(self.paid.starts_at) <= current < local_time(self.paid.ends_at):
             return AccessState.PAID

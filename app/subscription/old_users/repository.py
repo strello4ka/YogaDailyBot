@@ -13,6 +13,7 @@ class CheckoutProfile:
     trial_ends: Optional[datetime]
     subscription_ends: Optional[datetime]
     old_user_offer: Optional[OldUserOffer]
+    lifetime: bool = False
 
 
 def offer_from_values(gift_starts, gift_ends, offer_ends, used_at):

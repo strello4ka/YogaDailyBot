@@ -315,6 +315,8 @@ def due_reminders(subscription: Subscription, now: datetime, *, old_user_offer=N
     three accessible calendar dates remain, including the notification date.
     """
     now = local_time(now)
+    if subscription.lifetime:
+        return []
     result = []
 
     def add(kind, end, day, hour):

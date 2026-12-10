@@ -63,6 +63,7 @@ tools/.env.broadcast
 !data/migrations/20261109_expired_subscription_orders.sql
 !data/migrations/20261130_subscription_promos.sql
 !data/migrations/20261202_subscription_promo_order_price.sql
+!data/migrations/20261204_subscription_lifetime_promos.sql
 
 # Временные файлы
 .DS_Store
