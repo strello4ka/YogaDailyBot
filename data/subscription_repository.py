@@ -16,7 +16,7 @@ from app.subscription.old_users.repository import (CheckoutProfile, enroll as en
                                                    offer_from_values)
 from app.subscription.old_users.rules import GiftPeriod
 from app.subscription.tariff import PaidPeriod, local_time, midnight
-from app.subscription.promo import activate_lifetime, available_percent, verify_reservation
+from app.subscription.promo import activate_gift, activate_lifetime, available_percent, verify_reservation
 
 
 def _snapshot(row) -> Subscription:
@@ -81,8 +81,9 @@ class SubscriptionRepository:
                            "promo_code,promo_percent "
                            "FROM subscription_orders LIMIT 0")
             cursor.execute("SELECT code,discount_percent,telegram_user_id,is_active,"
-                           "free_promo_codes,free_promo_user_ids "
+                           "free_promo_codes,free_promo_user_ids,free_days "
                            "FROM subscription_promo_codes LIMIT 0")
+            cursor.execute("SELECT promo_code,user_id,activated_at FROM subscription_gift_promo_activations LIMIT 0")
             if self.payment_scope is not None:
                 # Fail at startup, not after the buyer returns from checkout.
                 cursor.execute('SELECT payment_scope FROM subscription_orders LIMIT 0')
@@ -165,6 +166,10 @@ class SubscriptionRepository:
     def activate_lifetime_promo(self, user_id, code, now):
         with self._transaction() as cursor:
             return activate_lifetime(cursor, user_id, code, now)
+
+    def activate_gift_promo(self, user_id, code, now):
+        with self._transaction() as cursor:
+            return activate_gift(cursor, user_id, code, now)
 
     def old_user_reminder_context(self, user_id):
         """Reload the frozen offer and pending checkout before marketing sends."""

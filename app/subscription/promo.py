@@ -1,7 +1,10 @@
 """Promo code validation, pricing and order reservation checks."""
 
 from dataclasses import replace
+from datetime import timedelta
 import re
+
+from app.subscription.tariff import TARIFFS, local_time, midnight
 
 
 class PromoUnavailable(ValueError):
@@ -32,8 +35,6 @@ def resolve_promo(repository, user_id, value, price):
 
 
 def promo_quote(repository, user_id, tariff_code, value, now):
-    from app.subscription.tariff import TARIFFS
-
     code = normalize_promo(value)
     if not isinstance(tariff_code, str) or tariff_code not in TARIFFS:
         raise ValueError('Unknown tariff')
@@ -44,7 +45,7 @@ def promo_quote(repository, user_id, tariff_code, value, now):
 
 def available_percent(cursor, user_id, code):
     cursor.execute("SELECT discount_percent FROM subscription_promo_codes "
-                   "WHERE code=%s AND is_active AND NOT free_promo_codes AND "
+                   "WHERE code=%s AND is_active AND discount_percent IS NOT NULL AND "
                    "(telegram_user_id IS NULL OR telegram_user_id=%s) FOR SHARE",
                    (code, user_id))
     promo = cursor.fetchone()
@@ -76,3 +77,51 @@ def activate_lifetime(cursor, user_id, code, now):
         (now, user_id, code),
     )
     return cursor.fetchone() is not None
+
+
+def activate_gift(cursor, user_id, code, now):
+    cursor.execute(
+        "SELECT free_days FROM subscription_promo_codes "
+        "WHERE code=%s AND is_active AND free_days IS NOT NULL "
+        "AND %s=ANY(free_promo_user_ids) FOR SHARE",
+        (code, user_id),
+    )
+    promo = cursor.fetchone()
+    if promo is None:
+        return None
+
+    # Lock the same account row as a confirmed payment before extending access.
+    cursor.execute(
+        "SELECT subscription_starts,subscription_ends,free_promo_codes_activated_at "
+        "FROM subscription_accounts WHERE user_id=%s FOR UPDATE",
+        (user_id,),
+    )
+    account = cursor.fetchone()
+    if account is None:
+        raise PromoUnavailable('Подписка недоступна')
+    start, end, lifetime_activated_at = account
+    if lifetime_activated_at is not None:
+        raise PromoUnavailable('У тебя уже есть бессрочная подписка')
+
+    cursor.execute(
+        "INSERT INTO subscription_gift_promo_activations (promo_code,user_id,activated_at) "
+        "VALUES (%s,%s,%s) ON CONFLICT (promo_code,user_id) DO NOTHING RETURNING promo_code",
+        (code, user_id, now),
+    )
+    if cursor.fetchone() is None:
+        if end is not None and end > now:
+            return end
+        raise PromoUnavailable('Этот промокод уже использован')
+
+    if end is not None and end > now:
+        new_end = local_time(end) + timedelta(days=promo[0])
+    else:
+        start = local_time(now)
+        new_end = midnight(start.date() + timedelta(days=promo[0]))
+    cursor.execute(
+        "UPDATE subscription_accounts SET subscription_starts=%s,subscription_ends=%s,"
+        "subscription_state=CASE WHEN %s <= %s THEN 'paid' ELSE subscription_state END,"
+        "updated_at=%s WHERE user_id=%s",
+        (start, new_end, start, now, now, user_id),
+    )
+    return new_end

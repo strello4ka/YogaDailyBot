@@ -55,6 +55,7 @@ class MiniAppHTTPTest(unittest.TestCase):
         self.repo.checkout_profile.return_value = CheckoutProfile('user@example.org', None, None, None)
         self.repo.open_order_id.return_value = None
         self.repo.activate_lifetime_promo.return_value = False
+        self.repo.activate_gift_promo.return_value = None
         self.auth = MiniAppAuthTest()
         self.app = MiniApp(repository=self.repo, payments=self.payments,
                            bot_token=self.auth.token, allowed_users={10},
@@ -236,6 +237,17 @@ class MiniAppHTTPTest(unittest.TestCase):
         self.assertEqual(json.loads(body), {'lifetime': True})
         status, _ = self.request('/api/payments')
         self.assertEqual(status, '409 Conflict')
+        self.payments.checkout.assert_not_called()
+
+    def test_gift_promo_returns_subscription_end_without_payment(self):
+        self.repo.activate_gift_promo.return_value = datetime(2026, 12, 31, tzinfo=MOSCOW)
+        status, body = self.request('/api/promo', {
+            'init_data': self.auth.signed(), 'promo_code': ' champion ', 'user_id': 999,
+        })
+        self.assertEqual(status, '200 OK')
+        self.assertEqual(json.loads(body), {'ends_on': '2026-12-30'})
+        self.repo.activate_gift_promo.assert_called_once_with(10, 'CHAMPION', self.app.clock())
+        self.repo.promo_percent.assert_not_called()
         self.payments.checkout.assert_not_called()
 
     def test_client_amount_is_never_forwarded(self):

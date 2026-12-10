@@ -116,6 +116,9 @@ class MiniApp:
                 code = normalize_promo(data.get('promo_code'))
                 if self.repository.activate_lifetime_promo(user_id, code, now):
                     return respond('200 OK', {'lifetime': True})
+                ends = self.repository.activate_gift_promo(user_id, code, now)
+                if ends is not None:
+                    return respond('200 OK', {'ends_on': last_access_date(ends).isoformat()})
                 return respond('200 OK', promo_quote(
                     self.repository, user_id, data.get('tariff_code'), code, now))
             if path == '/api/payments':
