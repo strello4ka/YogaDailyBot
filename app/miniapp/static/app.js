@@ -147,7 +147,10 @@ function createPromo({api, selected, updatePrice, isPreview, isPaying}) {
     note.textContent = 'Проверяем промокод…';
     try {
       const quote = await api('/api/promo', {tariff_code: tariffCode, promo_code: code});
-      if (quote.lifetime || quote.ends_on) { showActiveSubscription(quote.ends_on); return; }
+      if (quote.lifetime || quote.ends_on) {
+        showActiveSubscription(quote.ends_on, 'Промокод применён 🧡');
+        return;
+      }
       if (requestRevision !== revision) return;
       applied = quote;
       note.textContent = `Промокод применён · скидка ${quote.percent}%`;
@@ -253,9 +256,9 @@ function status(title, text) {
   $('tariffs-button').hidden = true;
   $('close').hidden = true;
 }
-function showActiveSubscription(endsOn) {
+function showActiveSubscription(endsOn, title = 'Подписка активна') {
   const date = endsOn?.split('-').reverse().join('.');
-  status('Подписка активна', date ? `Подписка действует по ${date} включительно.` : '');
+  status(title, date ? `Подписка действует по ${date} включительно.` : '');
   $('close').hidden = !tg?.initData;
 }
 function rememberConfirmation(value) {

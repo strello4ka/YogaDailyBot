@@ -219,7 +219,11 @@ class MiniAppHTTPTest(unittest.TestCase):
         self.repo.promo_percent.assert_called_once_with(10, 'YOGA13')
 
     def test_lifetime_promo_activates_for_authenticated_user_without_payment(self):
-        self.repo.activate_lifetime_promo.return_value = True
+        from app.subscription.promo import activate_lifetime
+
+        cursor = Mock()
+        cursor.fetchone.return_value = (self.app.clock(),)
+        self.repo.activate_lifetime_promo.side_effect = lambda *args: activate_lifetime(cursor, *args)
         status, body = self.request('/api/promo', {
             'init_data': self.auth.signed(), 'tariff_code': 'month',
             'promo_code': ' family ', 'user_id': 999,
@@ -227,6 +231,7 @@ class MiniAppHTTPTest(unittest.TestCase):
         self.assertEqual(status, '200 OK')
         self.assertEqual(json.loads(body), {'lifetime': True})
         self.repo.activate_lifetime_promo.assert_called_once_with(10, 'FAMILY', self.app.clock())
+        cursor.execute.assert_called_once()
         self.repo.promo_percent.assert_not_called()
         self.payments.checkout.assert_not_called()
 
@@ -248,6 +253,22 @@ class MiniAppHTTPTest(unittest.TestCase):
         self.assertEqual(json.loads(body), {'ends_on': '2026-12-30'})
         self.repo.activate_gift_promo.assert_called_once_with(10, 'CHAMPION', self.app.clock())
         self.repo.promo_percent.assert_not_called()
+        self.payments.checkout.assert_not_called()
+
+    def test_used_gift_promo_returns_inline_error_instead_of_success(self):
+        from app.subscription.promo import activate_gift
+
+        cursor = Mock()
+        cursor.fetchone.side_effect = [(90,), (
+            self.app.clock(), datetime(2026, 12, 31, tzinfo=MOSCOW), None,
+        ), None]
+        self.repo.activate_gift_promo.side_effect = lambda *args: activate_gift(cursor, *args)
+        status, body = self.request('/api/promo', {
+            'init_data': self.auth.signed(), 'promo_code': 'CHAMPION',
+        })
+        self.assertEqual(status, '422 Unprocessable Entity')
+        self.assertEqual(json.loads(body), {'error': 'Ты уже использовала этот промокод'})
+        self.assertEqual(cursor.execute.call_count, 3)
         self.payments.checkout.assert_not_called()
 
     def test_client_amount_is_never_forwarded(self):

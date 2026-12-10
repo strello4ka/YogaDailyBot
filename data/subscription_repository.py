@@ -240,6 +240,23 @@ class SubscriptionRepository:
             row = cursor.fetchone()
             return row[0] if row else None
 
+    def promo_notice_work(self, user_id):
+        with self._transaction() as cursor:
+            cursor.execute(
+                "SELECT 'promo_success:' || p.code,u.chat_id,COALESCE(u.user_name,''),"
+                "a.subscription_ends "
+                "FROM subscription_notifications ready "
+                "JOIN users u ON u.user_id=ready.user_id "
+                "JOIN subscription_accounts a ON a.user_id=ready.user_id "
+                "JOIN subscription_promo_codes p ON ready.event_key='promo_success_ready:' || p.code "
+                "WHERE ready.user_id=%s AND p.free_days IS NOT NULL AND "
+                "NOT EXISTS (SELECT 1 FROM subscription_notifications sent "
+                "WHERE sent.user_id=ready.user_id AND sent.event_key='promo_success:' || p.code) "
+                "ORDER BY ready.sent_at",
+                (user_id,),
+            )
+            return cursor.fetchall()
+
     def onboarding_payment_results(self, user_id, since):
         """Only terminal orders created during this subscription step."""
         scope, params = self._payment_scope_sql()

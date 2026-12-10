@@ -86,6 +86,24 @@ async def deliver_canceled_payment_notice(context, user_id, order_id, now):
         await asyncio.to_thread(repository.mark_notification_sent, user_id, event_key, now)
 
 
+async def _deliver_promo_notices(context, user_id):
+    from .messages import promo_accepted
+    from app.keyboards import get_common_reply_keyboard
+    repository = context.bot_data['subscription_repository']
+    notices = await asyncio.to_thread(repository.promo_notice_work, user_id)
+    for event_key, chat_id, name, end in notices:
+        try:
+            async with _notice_lock(repository, user_id, event_key) as acquired:
+                if not acquired or await asyncio.to_thread(repository.notification_sent, user_id, event_key):
+                    continue
+                await context.bot.send_message(chat_id=chat_id, text=promo_accepted(name, end),
+                                               parse_mode='HTML', reply_markup=get_common_reply_keyboard())
+                await asyncio.to_thread(repository.mark_notification_sent, user_id, event_key,
+                                        datetime.now(MOSCOW))
+        except Exception:
+            logger.warning('Promo notification failed user=%s', user_id)
+
+
 async def _deliver_ready_payments(context, user_id):
     """Deliver durable results without making any provider requests."""
     repository = context.bot_data['subscription_repository']
@@ -102,6 +120,7 @@ async def _deliver_ready_payments(context, user_id):
                                                   datetime.now(MOSCOW))
         except Exception:
             logger.warning('Canceled payment notification failed order=%s', order_id)
+    await _deliver_promo_notices(context, user_id)
     from app.onboarding.flow import continue_after_subscription_payment
     await continue_after_subscription_payment(context, user_id)
 

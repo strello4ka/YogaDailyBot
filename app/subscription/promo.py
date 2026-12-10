@@ -7,6 +7,9 @@ import re
 from app.subscription.tariff import TARIFFS, local_time, midnight
 
 
+PROMO_ALREADY_USED = 'Ты уже использовала этот промокод'
+
+
 class PromoUnavailable(ValueError):
     pass
 
@@ -55,7 +58,7 @@ def available_percent(cursor, user_id, code):
                    "AND status IN ('created','pending','succeeded')", (user_id, code))
     usage = cursor.fetchone()
     if usage:
-        raise PromoUnavailable('Ты уже использовала этот промокод' if usage[0] == 'succeeded'
+        raise PromoUnavailable(PROMO_ALREADY_USED if usage[0] == 'succeeded'
                                else 'Есть незавершённая оплата с этим промокодом')
     return promo[0]
 
@@ -67,16 +70,36 @@ def verify_reservation(cursor, order):
         raise PromoPriceChanged('Скидка изменилась. Проверь актуальную цену.')
 
 
+def _queue_activation_notice(cursor, user_id, code, now):
+    cursor.execute(
+        "INSERT INTO subscription_notifications (user_id,event_key,sent_at) "
+        "VALUES (%s,%s,%s) ON CONFLICT DO NOTHING",
+        (user_id, 'promo_success_ready:' + code, now),
+    )
+    cursor.execute("SELECT pg_notify('subscription_payment_ready', %s)", (str(user_id),))
+
+
 def activate_lifetime(cursor, user_id, code, now):
     cursor.execute(
         "UPDATE subscription_accounts SET "
-        "free_promo_codes_activated_at=COALESCE(free_promo_codes_activated_at,%s), subscription_state='paid' "
-        "WHERE user_id=%s AND EXISTS (SELECT 1 FROM subscription_promo_codes "
+        "free_promo_codes_activated_at=%s, subscription_state='paid' "
+        "WHERE user_id=%s AND free_promo_codes_activated_at IS NULL "
+        "AND EXISTS (SELECT 1 FROM subscription_promo_codes "
         "WHERE code=%s AND subscription_accounts.user_id=ANY(free_promo_user_ids) "
         "AND free_promo_codes AND is_active) RETURNING free_promo_codes_activated_at",
         (now, user_id, code),
     )
-    return cursor.fetchone() is not None
+    if cursor.fetchone() is not None:
+        return True
+    cursor.execute(
+        "SELECT 1 FROM subscription_accounts a JOIN subscription_promo_codes p ON p.code=%s "
+        "WHERE a.user_id=%s AND a.free_promo_codes_activated_at IS NOT NULL "
+        "AND p.free_promo_codes AND p.is_active AND a.user_id=ANY(p.free_promo_user_ids)",
+        (code, user_id),
+    )
+    if cursor.fetchone() is not None:
+        raise PromoUnavailable(PROMO_ALREADY_USED)
+    return False
 
 
 def activate_gift(cursor, user_id, code, now):
@@ -109,9 +132,7 @@ def activate_gift(cursor, user_id, code, now):
         (code, user_id, now),
     )
     if cursor.fetchone() is None:
-        if end is not None and end > now:
-            return end
-        raise PromoUnavailable('Этот промокод уже использован')
+        raise PromoUnavailable(PROMO_ALREADY_USED)
 
     if end is not None and end > now:
         new_end = local_time(end) + timedelta(days=promo[0])
@@ -124,4 +145,5 @@ def activate_gift(cursor, user_id, code, now):
         "updated_at=%s WHERE user_id=%s",
         (start, new_end, start, now, now, user_id),
     )
+    _queue_activation_notice(cursor, user_id, code, now)
     return new_end

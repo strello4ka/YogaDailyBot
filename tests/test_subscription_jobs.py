@@ -152,6 +152,7 @@ class PaymentWorkerTest(unittest.IsolatedAsyncioTestCase):
         self.canceled = []
         self.repo.payment_work.side_effect = lambda user: (list(self.pending), list(self.granted))
         self.repo.canceled_payment_work.side_effect = lambda user: list(self.canceled)
+        self.repo.promo_notice_work.return_value = []
         self.repo.notification_lock.side_effect = lambda *args: nullcontext(True)
         self.repo.notification_sent.side_effect = lambda user, key: key in self.sent
         self.repo.mark_notification_sent.side_effect = lambda user, key, now: self.sent.add(key)
@@ -178,6 +179,22 @@ class PaymentWorkerTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn('payment_success:order-1', self.sent)
         await reconcile_payments(self.context)
         self.context.bot.send_message.assert_awaited_once()
+
+    async def test_each_promo_confirmation_is_delivered_once_without_provider_call(self):
+        from app.subscription.messages import payment_accepted
+
+        self.repo.promo_notice_work.return_value = [
+            ('promo_success:CHAMPION', 10, 'Катя', at(30)),
+            ('promo_success:NEXT', 10, 'Катя', at(30)),
+        ]
+        await reconcile_payments(self.context, check_pending=False)
+        await reconcile_payments(self.context, check_pending=False)
+        texts = [call.kwargs['text'] for call in self.context.bot.send_message.await_args_list]
+        self.assertEqual(len(texts), 2)
+        self.assertEqual(texts[0], payment_accepted('Катя', at(30)).replace(
+            'Оплата принята', 'Промокод применён', 1))
+        self.assertEqual(texts[1], texts[0])
+        self.service.refresh_details.assert_not_called()
 
     async def test_canceled_payment_sends_one_retry_message_with_tariff_button(self):
         self.pending.clear()

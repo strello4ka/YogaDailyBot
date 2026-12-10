@@ -226,12 +226,16 @@ PAYMENT_FAILED = "❌ <b>Оплата не прошла</b>\n\nПопробуй 
 
 
 def payment_accepted(name: str, ends_at: datetime) -> str:
-    if name:
-        return ("✅ <b>Оплата принята</b>\n\n"
-                f"Подписка действует до <b>{last_access_date(ends_at):%d.%m.%Y}</b>.\n"
-                "Управлять подпиской и настроить расписание можно в <b>Меню</b> ↙️\n\n"
-                f"{escape(name)}, рад, что ты остаешься со мной 🧡")
-    return ("✅ <b>Оплата принята</b>\n\n"
+    return _access_confirmation('Оплата принята', name, ends_at)
+
+
+def promo_accepted(name: str, ends_at: datetime) -> str:
+    return _access_confirmation('Промокод применён', name, ends_at)
+
+
+def _access_confirmation(title: str, name: str, ends_at: datetime) -> str:
+    greeting = f"{escape(name)}, рад" if name else "Рад"
+    return (f"✅ <b>{title}</b>\n\n"
             f"Подписка действует до <b>{last_access_date(ends_at):%d.%m.%Y}</b>.\n"
             "Управлять подпиской и настроить расписание можно в <b>Меню</b> ↙️\n\n"
-            "Рад, что ты остаешься со мной 🧡")
+            f"{greeting}, что ты остаешься со мной 🧡")

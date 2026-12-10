@@ -57,6 +57,7 @@ class CheckoutOnboardingTest(unittest.IsolatedAsyncioTestCase):
         self.repo = Mock()
         self.repo.enrolled_user_ids.return_value = [1]
         self.repo.canceled_payment_work.return_value = []
+        self.repo.promo_notice_work.return_value = []
         self.sent = set()
         self.repo.notification_sent.side_effect = lambda user, key: key in self.sent
         self.repo.mark_notification_sent.side_effect = lambda user, key, now: self.sent.add(key)
