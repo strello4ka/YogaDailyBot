@@ -448,6 +448,8 @@ async def handle_reply(update, context):
 
 
 async def reminders_job(context):
+    from app.reminder_hours import within_reminder_hours
+
     now = time.time()
     for state in pending_states():
         if state.get("step") == "subscription" and not _subscription_step_enabled(context, state["user_id"]):
@@ -467,7 +469,7 @@ async def reminders_job(context):
         if state.get("step") in ("time_input", "confirmation"):
             continue
         due = [i for i, hours in enumerate((1, 24)) if now >= state["entered_at"] + hours * 3600 and i not in state.get("reminded", [])]
-        if not due:
+        if not due or not within_reminder_hours():
             continue
         index = max(due)
         await context.bot.send_message(

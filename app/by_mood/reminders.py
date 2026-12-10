@@ -5,6 +5,7 @@ import logging
 from telegram.ext import ContextTypes
 
 from app.block import mark_blocked_if_forbidden
+from app.reminder_hours import within_reminder_hours
 from data.db import (
     get_users_for_by_mood_reminder,
     mark_by_mood_reminder_sent,
@@ -27,12 +28,16 @@ BY_MOOD_REMINDER_TEXTS = [
 
 async def send_weekly_by_mood_reminders(context: ContextTypes.DEFAULT_TYPE):
     """Напоминает By mood-пользователям без действий и новых практик 7+ дней."""
+    if not within_reminder_hours():
+        return
     try:
         users = get_users_for_by_mood_reminder()
         if not users:
             return
 
         for user_id, chat_id, reminder_step in users:
+            if not within_reminder_hours():
+                return
             try:
                 text = BY_MOOD_REMINDER_TEXTS[
                     reminder_step % len(BY_MOOD_REMINDER_TEXTS)

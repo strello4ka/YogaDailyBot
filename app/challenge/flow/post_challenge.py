@@ -220,6 +220,7 @@ async def cancel_on_other_activity(update, context):
 
 
 async def reminders_job(context):
+    from app.reminder_hours import within_reminder_hours
     from data.db import get_user_bot_mode
     from data.postgres_db import get_connection
     conn = get_connection()
@@ -240,10 +241,12 @@ async def reminders_job(context):
         if state.get("stage") not in ("offer", "time_input") or state.get("reminders_disabled"):
             continue
         due = [i for i, hours in enumerate((1, 24)) if now >= state["entered_at"] + hours * 3600 and i not in state.get("reminded", [])]
-        if not due:
+        if not due or not within_reminder_hours():
             continue
         index = max(due)
         has_subscription, _ = await _subscription_access(context, state["user_id"])
+        if not within_reminder_hours():
+            continue
         state["subscription_required"] = not has_subscription
         await context.bot.send_message(
             state["chat_id"], REMINDERS[index],
