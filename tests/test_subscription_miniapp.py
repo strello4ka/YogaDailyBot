@@ -267,7 +267,7 @@ class MiniAppHTTPTest(unittest.TestCase):
             'init_data': self.auth.signed(), 'promo_code': 'CHAMPION',
         })
         self.assertEqual(status, '422 Unprocessable Entity')
-        self.assertEqual(json.loads(body), {'error': 'Ты уже использовала этот промокод'})
+        self.assertEqual(json.loads(body), {'error': 'Этот промокод уже использован'})
         self.assertEqual(cursor.execute.call_count, 3)
         self.payments.checkout.assert_not_called()
 

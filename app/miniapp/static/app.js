@@ -106,10 +106,16 @@ function createPromo({api, selected, updatePrice, isPreview, isPaying}) {
     else if (bounds.top < top) window.scrollBy(0, bounds.top - top);
   }
 
+  function setNote(message, invalid = false) {
+    note.textContent = message;
+    input.setAttribute('aria-invalid', String(invalid));
+    note.classList.toggle('is-error', invalid);
+  }
+
   function clear() {
     revision++;
     applied = null;
-    note.textContent = '';
+    setNote('');
   }
 
   function reset() {
@@ -144,7 +150,7 @@ function createPromo({api, selected, updatePrice, isPreview, isPaying}) {
     input.blur();
     reset();
     const requestRevision = revision;
-    note.textContent = 'Проверяем промокод…';
+    setNote('Проверяем промокод…');
     try {
       const quote = await api('/api/promo', {tariff_code: tariffCode, promo_code: code});
       if (quote.lifetime || quote.ends_on) {
@@ -153,10 +159,10 @@ function createPromo({api, selected, updatePrice, isPreview, isPaying}) {
       }
       if (requestRevision !== revision) return;
       applied = quote;
-      note.textContent = `Промокод применён · скидка ${quote.percent}%`;
+      setNote(`Промокод применён · скидка ${quote.percent}%`);
       updatePrice();
     } catch (error) {
-      if (requestRevision === revision) note.textContent = error.message;
+      if (requestRevision === revision) setNote(error.message, true);
     }
   });
 
@@ -169,7 +175,9 @@ function createPromo({api, selected, updatePrice, isPreview, isPaying}) {
     },
     canCheckout() {
       if (!input.value.trim() || applied) return true;
-      note.textContent = 'Примени промокод или очисти поле';
+      if (input.getAttribute('aria-invalid') !== 'true') {
+        setNote('Примени промокод или очисти поле', true);
+      }
       input.focus();
       return false;
     },
@@ -186,7 +194,7 @@ function createPromo({api, selected, updatePrice, isPreview, isPaying}) {
     handleError(error) {
       if (error.status !== 422) return false;
       clear();
-      note.textContent = error.message;
+      setNote(error.message, true);
       return true;
     },
   };

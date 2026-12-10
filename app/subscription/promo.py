@@ -7,7 +7,7 @@ import re
 from app.subscription.tariff import TARIFFS, local_time, midnight
 
 
-PROMO_ALREADY_USED = 'Ты уже использовала этот промокод'
+PROMO_ALREADY_USED = 'Этот промокод уже использован'
 
 
 class PromoUnavailable(ValueError):
